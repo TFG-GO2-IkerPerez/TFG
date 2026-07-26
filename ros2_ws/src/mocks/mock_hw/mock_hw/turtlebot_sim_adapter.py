@@ -734,8 +734,12 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         # untransformed odometry samples into a map-framed Path.
         self.trail.header.frame_id = "odom"
         self.active_nav_goal: Any | None = None
+        self.active_nav_goal_generation = 0
+        self.active_nav_result_future: Any | None = None
         self.nav_generation = 0
         self.nav_cancel_pending = False
+        self.nav_cancel_owner_generation = 0
+        self.nav_cancel_source_generation = 0
         self.nav_request_pending = False
         self.nav_request_generation = 0
         self.deferred_nav_goal: dict[str, object] | None = None
@@ -4360,43 +4364,154 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             return False
         return True
 
+    def _watch_canceled_nav_terminal(
+        self,
+        goal_handle: Any,
+        *,
+        source_generation: int,
+        owner_generation: int,
+        result_future: Any | None = None,
+    ) -> bool:
+        """Release a deferred goal only after the canceled Nav2 goal is terminal."""
+
+        if result_future is None:
+            get_result = getattr(goal_handle, "get_result_async", None)
+            if not callable(get_result):
+                return False
+            try:
+                result_future = get_result()
+            except Exception as exc:  # noqa: BLE001 - DDS result request may fail.
+                logger_factory = getattr(self, "get_logger", None)
+                if callable(logger_factory):
+                    logger_factory().warn(
+                        f"No se pudo observar el cierre de Nav2: {exc}"
+                    )
+                return False
+        add_done_callback = getattr(result_future, "add_done_callback", None)
+        if not callable(add_done_callback):
+            return False
+        add_done_callback(
+            lambda result, source=source_generation, owner=owner_generation: self._goal_result_callback(
+                result,
+                source,
+                cancel_owner_generation=owner,
+            )
+        )
+        return True
+
+    def _settle_nav_preemption(
+        self,
+        owner_generation: int,
+        *,
+        watchdog_expired: bool = False,
+    ) -> bool:
+        """Atomically close one cancellation handoff and dispatch its successor."""
+
+        configured_owner = int(getattr(self, "nav_cancel_owner_generation", 0) or 0)
+        if owner_generation != int(getattr(self, "nav_generation", 0)):
+            return False
+        if configured_owner not in {0, owner_generation}:
+            return False
+
+        self.active_nav_goal = None
+        self.active_nav_goal_generation = 0
+        self.active_nav_result_future = None
+        self.nav_cancel_pending = False
+        self.nav_cancel_deadline = 0.0
+        self.nav_cancel_owner_generation = 0
+        self.nav_cancel_source_generation = 0
+        self.nav_request_pending = False
+        self.nav_request_generation = 0
+        deferred_goal = self.deferred_nav_goal
+        self.deferred_nav_goal = None
+        if deferred_goal is not None:
+            self.status["last_message"] = (
+                "El desplazamiento anterior ya esta cerrado. "
+                "Continuo con la nueva indicacion."
+            )
+            self._dispatch_nav_goal(deferred_goal)
+            return True
+        if not watchdog_expired:
+            return True
+
+        self.status["mode"] = "ready"
+        self.status["last_message"] = (
+            "Cancelacion completada por tiempo limite; listo para otra orden."
+        )
+        self._publish_zero_twist()
+        action_state = getattr(self, "current_action_state", None)
+        phase = str(
+            action_state.get("phase") if isinstance(action_state, dict) else "idle"
+        )
+        if phase in BUSY_PHASES:
+            self._set_action_state(
+                "canceled",
+                self.status["last_message"],
+                suggested_next_actions=["report_status", "ask_goal"],
+            )
+        self._publish_status()
+        return True
+
     def _cancel_navigation(self, clear_workflow: bool = True) -> None:
-        self.nav_generation = int(getattr(self, "nav_generation", 0)) + 1
+        previous_generation = int(getattr(self, "nav_generation", 0))
+        active_goal = getattr(self, "active_nav_goal", None)
+        request_pending = bool(getattr(self, "nav_request_pending", False))
+        source_generation = int(
+            getattr(self, "active_nav_goal_generation", 0)
+            or getattr(self, "nav_request_generation", 0)
+            or previous_generation
+        )
+        active_result_future = getattr(self, "active_nav_result_future", None)
+        self.nav_generation = previous_generation + 1
+        owner_generation = self.nav_generation
         self.deferred_nav_goal = None
         self.nav_goal_deadline = 0.0
         self.nav_progress_pose = None
         self.nav_progress_yaw = None
         self.nav_progress_at = 0.0
-        active_goal = getattr(self, "active_nav_goal", None)
-        had_navigation = active_goal is not None or bool(
-            getattr(self, "nav_request_pending", False)
-        )
+        had_navigation = active_goal is not None or request_pending
         self.nav_request_pending = False
         self.nav_request_generation = 0
         if had_navigation:
             self.nav_cancel_pending = True
+            self.nav_cancel_owner_generation = owner_generation
+            self.nav_cancel_source_generation = source_generation
             self.nav_cancel_deadline = time.monotonic() + float(
                 getattr(self, "nav_cancel_timeout_s", 5.0)
             )
             self._publish_zero_twist()
+            terminal_tracked = False
             if active_goal is not None:
+                self.active_nav_goal = None
+                self.active_nav_goal_generation = 0
+                self.active_nav_result_future = None
+                terminal_tracked = self._watch_canceled_nav_terminal(
+                    active_goal,
+                    source_generation=source_generation,
+                    owner_generation=owner_generation,
+                    result_future=active_result_future,
+                )
                 self._request_nav_cancel(
                     active_goal,
                     context="cancelacion solicitada por HRI",
                 )
-            self.active_nav_goal = None
             if bool(getattr(self, "cancel_navigation_emits_terminal_state", True)):
                 # Compatibility for isolated legacy doubles. The production
                 # adapter publishes the terminal state from the owning action.
                 self._set_action_state("canceled", "Cancelando navegacion activa.")
-            else:
+            elif not terminal_tracked and not request_pending:
                 # The generation fence makes stale callbacks harmless, so a
-                # missing Nav2 cancel acknowledgement cannot lock the next task.
+                # minimal test double without result futures cannot lock the
+                # next task. Production goals always retain the terminal fence.
                 self.nav_cancel_pending = False
                 self.nav_cancel_deadline = 0.0
+                self.nav_cancel_owner_generation = 0
+                self.nav_cancel_source_generation = 0
         else:
             self.nav_cancel_pending = False
             self.nav_cancel_deadline = 0.0
+            self.nav_cancel_owner_generation = 0
+            self.nav_cancel_source_generation = 0
         if clear_workflow:
             self._clear_recovery()
             self.nav_queue = []
@@ -4593,21 +4708,8 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._publish_zero_twist()
             self.motion_twist = None
             self.motion_kind = None
-        if (
-            self.active_nav_goal is not None
-            or self.nav_cancel_pending
-            or self.nav_request_pending
-        ):
-            self.nav_generation += 1
+        if self.nav_cancel_pending:
             self.deferred_nav_goal = deepcopy(goal)
-            self.nav_cancel_pending = True
-            self.nav_cancel_deadline = time.monotonic() + self.nav_cancel_timeout_s
-            if self.active_nav_goal is not None:
-                self._request_nav_cancel(
-                    self.active_nav_goal,
-                    context="preemption de objetivo",
-                )
-                self.active_nav_goal = None
             self.status.update(
                 {
                     "mode": "nav_preempting",
@@ -4620,6 +4722,59 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             )
             self._set_action_state("preempting", self.status["last_message"], goal=goal)
             self._publish_status()
+            return
+        if self.active_nav_goal is not None or self.nav_request_pending:
+            previous_generation = int(self.nav_generation)
+            source_generation = int(
+                getattr(self, "active_nav_goal_generation", 0)
+                or getattr(self, "nav_request_generation", 0)
+                or previous_generation
+            )
+            self.nav_generation = previous_generation + 1
+            owner_generation = self.nav_generation
+            self.deferred_nav_goal = deepcopy(goal)
+            self.nav_cancel_pending = True
+            self.nav_cancel_owner_generation = owner_generation
+            self.nav_cancel_source_generation = source_generation
+            self.nav_cancel_deadline = time.monotonic() + self.nav_cancel_timeout_s
+            active_goal = self.active_nav_goal
+            active_result_future = getattr(self, "active_nav_result_future", None)
+            terminal_tracked = False
+            if active_goal is not None:
+                self.active_nav_goal = None
+                self.active_nav_goal_generation = 0
+                self.active_nav_result_future = None
+                terminal_tracked = self._watch_canceled_nav_terminal(
+                    active_goal,
+                    source_generation=source_generation,
+                    owner_generation=owner_generation,
+                    result_future=active_result_future,
+                )
+                self._request_nav_cancel(
+                    active_goal,
+                    context="preemption de objetivo",
+                )
+            self.status.update(
+                {
+                    "mode": "nav_preempting",
+                    "last_goal": deepcopy(goal),
+                    "last_message": (
+                        "Estoy cerrando el desplazamiento anterior antes de seguir "
+                        "con la nueva indicacion."
+                    ),
+                }
+            )
+            self._set_action_state("preempting", self.status["last_message"], goal=goal)
+            self._publish_status()
+            if (
+                active_goal is not None
+                and not terminal_tracked
+                and not self.nav_request_pending
+                and not bool(
+                    getattr(self, "cancel_navigation_emits_terminal_state", True)
+                )
+            ):
+                self._settle_nav_preemption(owner_generation)
             return
         self._dispatch_nav_goal(goal)
 
@@ -4634,6 +4789,10 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         generation = self.nav_generation
         self.nav_cancel_pending = False
         self.nav_cancel_deadline = 0.0
+        self.nav_cancel_owner_generation = 0
+        self.nav_cancel_source_generation = 0
+        self.active_nav_goal_generation = 0
+        self.active_nav_result_future = None
         now = time.monotonic()
         self.nav_goal_deadline = now + self.nav_goal_timeout_s
         self.nav_progress_pose = (
@@ -4720,11 +4879,43 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             try:
                 stale_goal_handle = future.result()
             except Exception:  # A stale failure cannot overwrite the replacement task.
+                if bool(
+                    getattr(self, "nav_cancel_pending", False)
+                ) and generation == int(
+                    getattr(self, "nav_cancel_source_generation", 0) or 0
+                ):
+                    self._settle_nav_preemption(
+                        int(getattr(self, "nav_cancel_owner_generation", 0) or 0)
+                    )
                 return
             if getattr(stale_goal_handle, "accepted", False):
+                owner_generation = int(
+                    getattr(self, "nav_cancel_owner_generation", 0) or 0
+                )
+                owns_pending_cancel = (
+                    bool(getattr(self, "nav_cancel_pending", False))
+                    and owner_generation == self.nav_generation
+                    and generation
+                    == int(getattr(self, "nav_cancel_source_generation", 0) or 0)
+                )
+                terminal_tracked = False
+                if owns_pending_cancel:
+                    terminal_tracked = self._watch_canceled_nav_terminal(
+                        stale_goal_handle,
+                        source_generation=generation,
+                        owner_generation=owner_generation,
+                    )
                 self._request_nav_cancel(
                     stale_goal_handle,
                     context="respuesta aceptada de objetivo obsoleto",
+                )
+                if owns_pending_cancel and not terminal_tracked:
+                    self._settle_nav_preemption(owner_generation)
+            elif bool(getattr(self, "nav_cancel_pending", False)) and generation == int(
+                getattr(self, "nav_cancel_source_generation", 0) or 0
+            ):
+                self._settle_nav_preemption(
+                    int(getattr(self, "nav_cancel_owner_generation", 0) or 0)
                 )
             return
         try:
@@ -4776,6 +4967,7 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
             self._publish_status()
             return
         self.active_nav_goal = goal_handle
+        self.active_nav_goal_generation = generation
         self.status["last_message"] = "Destino confirmado. Ya voy hacia alli."
         self._set_action_state(
             "navigating",
@@ -4786,7 +4978,9 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
                 else None
             ),
         )
-        goal_handle.get_result_async().add_done_callback(
+        result_future = goal_handle.get_result_async()
+        self.active_nav_result_future = result_future
+        result_future.add_done_callback(
             lambda result, target_generation=generation: self._goal_result_callback(
                 result, target_generation
             )
@@ -4799,13 +4993,20 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         *,
         cancel_owner_generation: int | None = None,
     ) -> None:
+        if cancel_owner_generation is not None:
+            self._settle_nav_preemption(cancel_owner_generation)
+            return
         if generation != self.nav_generation:
             # Generation owns every navigation mutation. A stale result is
             # observational only, even when it belongs to a canceled goal.
             return
         self.active_nav_goal = None
+        self.active_nav_goal_generation = 0
+        self.active_nav_result_future = None
         self.nav_cancel_pending = False
         self.nav_cancel_deadline = 0.0
+        self.nav_cancel_owner_generation = 0
+        self.nav_cancel_source_generation = 0
         self.nav_goal_deadline = 0.0
         self.nav_progress_pose = None
         self.nav_progress_yaw = None
@@ -5154,37 +5355,14 @@ class TurtleBotHriAdapter(Node):  # pragma: no cover - exercised in ROS sim
         ):
             # Simulation must recover from a missing Nav2 cancellation callback.
             # Hardware never uses this adapter and keeps explicit recovery gates.
-            self.nav_cancel_pending = False
-            self.nav_cancel_deadline = 0.0
-            self.nav_request_pending = False
-            self.nav_request_generation = 0
-            deferred_goal = self.deferred_nav_goal
-            self.deferred_nav_goal = None
-            if deferred_goal is not None:
-                self.status["last_message"] = (
-                    "El desplazamiento anterior ya esta cerrado. "
-                    "Continuo con la nueva indicacion."
-                )
-                self._dispatch_nav_goal(deferred_goal)
-            else:
-                self.status["mode"] = "ready"
-                self.status["last_message"] = (
-                    "Cancelacion completada por tiempo limite; listo para otra orden."
-                )
-                self._publish_zero_twist()
-                action_state = getattr(self, "current_action_state", None)
-                phase = str(
-                    action_state.get("phase")
-                    if isinstance(action_state, dict)
-                    else "idle"
-                )
-                if phase in BUSY_PHASES:
-                    self._set_action_state(
-                        "canceled",
-                        self.status["last_message"],
-                        suggested_next_actions=["report_status", "ask_goal"],
-                    )
-                self._publish_status()
+            owner_generation = int(
+                getattr(self, "nav_cancel_owner_generation", 0)
+                or getattr(self, "nav_generation", 0)
+            )
+            self._settle_nav_preemption(
+                owner_generation,
+                watchdog_expired=True,
+            )
             return
         if self.active_nav_goal is None or self.nav_goal_deadline <= 0.0:
             return

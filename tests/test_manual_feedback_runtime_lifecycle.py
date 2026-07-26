@@ -22,6 +22,28 @@ class _CancelableGoal:
         self.cancel_calls += 1
 
 
+class _ResultFuture:
+    def __init__(self) -> None:
+        self.callbacks: list[object] = []
+
+    def add_done_callback(self, callback) -> None:  # noqa: ANN001
+        self.callbacks.append(callback)
+
+    def finish(self, status: int) -> None:
+        completed = SimpleNamespace(result=lambda: SimpleNamespace(status=status))
+        for callback in list(self.callbacks):
+            callback(completed)
+
+
+class _AsyncCancelableGoal(_CancelableGoal):
+    def __init__(self) -> None:
+        super().__init__()
+        self.result_future = _ResultFuture()
+
+    def get_result_async(self) -> _ResultFuture:
+        return self.result_future
+
+
 def _command(
     action: str,
     *,
@@ -262,6 +284,44 @@ def test_stop_releases_route_and_accepts_a_new_navigation(monkeypatch) -> None:
 
     assert adapter.active_action == "go_to_pose"
     assert dispatched == [{"x_m": 1.0, "y_m": 0.5, "yaw_deg": 0.0}]
+
+
+def test_new_route_waits_for_canceled_goal_terminal_before_dispatch() -> None:
+    adapter = _runtime()
+    old_goal = _AsyncCancelableGoal()
+    adapter.active_nav_goal = old_goal
+    adapter.active_nav_goal_generation = adapter.nav_generation
+    adapter.active_nav_result_future = old_goal.result_future
+    adapter.nav_goal_deadline = 80.0
+    dispatched: list[dict[str, object]] = []
+    adapter._dispatch_nav_goal = lambda goal: dispatched.append(dict(goal))
+
+    adapter._cancel_navigation(clear_workflow=True)
+    adapter.nav_route_name = "inspection"
+    adapter.nav_queue = [
+        {"x_m": 1.0, "y_m": 0.5, "yaw_deg": 0.0},
+        {"x_m": -0.4, "y_m": 0.8, "yaw_deg": 90.0},
+    ]
+    adapter._send_next_goal()
+
+    assert old_goal.cancel_calls == 1
+    assert adapter.nav_cancel_pending is True
+    assert adapter.deferred_nav_goal == {
+        "x_m": 1.0,
+        "y_m": 0.5,
+        "yaw_deg": 0.0,
+    }
+    assert adapter.nav_queue == [{"x_m": -0.4, "y_m": 0.8, "yaw_deg": 90.0}]
+    assert dispatched == []
+
+    old_goal.result_future.finish(6)
+
+    assert dispatched == [{"x_m": 1.0, "y_m": 0.5, "yaw_deg": 0.0}]
+    assert adapter.nav_cancel_pending is False
+    assert adapter.deferred_nav_goal is None
+    assert adapter.nav_route_name == "inspection"
+    assert adapter.nav_queue == [{"x_m": -0.4, "y_m": 0.8, "yaw_deg": 90.0}]
+    assert adapter.current_action_state["phase"] != "failed"
 
 
 def test_cancel_clears_workflow_and_starts_bounded_home_recovery(monkeypatch) -> None:
