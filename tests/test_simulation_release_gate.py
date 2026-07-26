@@ -180,6 +180,31 @@ def test_release_gate_rejects_existing_evidence_directory(tmp_path: Path) -> Non
     assert "directorio de evidencia ya existe" in result.stderr
 
 
+def test_release_gate_resolves_relative_evidence_directory_from_repo(
+    tmp_path: Path,
+) -> None:
+    output = tmp_path / "existing-relative"
+    output.mkdir()
+    relative_output = os.path.relpath(output, REPO_ROOT)
+
+    result = subprocess.run(
+        [
+            "bash",
+            str(SCRIPT),
+            "--headless-only",
+            "--output",
+            relative_output,
+        ],
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 2
+    assert str(output.resolve()) in result.stderr
+
+
 def test_final_repository_check_runs_inside_timeout_subshell(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()

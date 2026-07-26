@@ -49,9 +49,10 @@ En RViz2:
 - laser `/scan`, plan Nav2 y trayectoria recorrida;
 - etiquetas semanticas cortas;
 - brazo D1 mock;
-- camaras mock frontal y externa en directo.
+- camara orbital primaria y camara frontal/onboard auxiliar en directo;
+- detecciones YOLO orbitales separadas de la geometria autoritativa simulada.
 
-En el panel `http://127.0.0.1:8000/demo`:
+En el Centro de Control principal `http://127.0.0.1:8010/control`:
 
 - texto reconocido;
 - intencion y parametros;
@@ -59,6 +60,9 @@ En el panel `http://127.0.0.1:8000/demo`:
 - confirmacion previa a acciones sensibles;
 - actividad reciente, entorno conocido y dialogo;
 - boton rojo de parada logica/directa.
+
+`http://127.0.0.1:8000/demo` queda como diagnostico tecnico del gateway, no
+como interfaz principal de uso.
 
 ## Secuencia manual recomendada
 

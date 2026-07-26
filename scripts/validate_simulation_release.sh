@@ -196,7 +196,10 @@ clean_at_end="false"
 git_state_final_valid="false"
 if [[ -z "$output_dir" ]]; then
   output_dir="$repo_root/var/simulation_release/$timestamp"
+elif [[ "$output_dir" != /* ]]; then
+  output_dir="$repo_root/$output_dir"
 fi
+output_dir="$(realpath -m -- "$output_dir")"
 if [[ -e "$output_dir" ]]; then
   printf '[FAIL] El directorio de evidencia ya existe: %s\n' "$output_dir" >&2
   exit 2

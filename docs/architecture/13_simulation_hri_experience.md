@@ -242,7 +242,7 @@ Seleccion y pruebas reproducibles desde la raiz del repositorio:
 # Perfil por defecto, escrito de forma explicita para dejar evidencia.
 ./scripts/run_voice_nav2_demo.sh --backend whisper --robot-profile go2_visual --scenario lab_semantic
 
-# Fallback visual anterior.
+# Fallback exclusivamente diagnostico; no forma parte de la release Go2.
 ./scripts/run_voice_nav2_demo.sh --backend whisper --robot-profile turtlebot_legacy --scenario lab_semantic
 
 # Contratos de mallas, base oculta y aproximacion Z1/D1-T.
