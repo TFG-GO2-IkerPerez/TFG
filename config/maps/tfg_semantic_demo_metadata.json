@@ -261,7 +261,7 @@
       "object_class": "ball",
       "color_name": "orange",
       "x_m": 0.0,
-      "y_m": -1.0,
+      "y_m": -0.95,
       "yaw_deg": 0.0,
       "label_dx": -0.28,
       "label_dy": 0.28,

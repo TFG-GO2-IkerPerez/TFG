@@ -61,8 +61,8 @@
   <rect x="353.8" y="631.6" width="16" height="25" rx="5" class="bottle" />
   <rect x="357.8" y="623.6" width="8" height="10" rx="2" class="bottle" />
   <text x="324.9" y="619.2" class="object-label" text-anchor="start">BOT FRAGIL</text>
-  <circle cx="443.3" cy="600.8" r="15" class="ball" />
-  <text x="412.9" y="570.4" class="object-label" text-anchor="start">BALL EMPUJE</text>
+  <circle cx="443.3" cy="595.3" r="15" class="ball" />
+  <text x="412.9" y="564.9" class="object-label" text-anchor="start">BALL EMPUJE</text>
   <rect x="616.4" y="489.0" width="34" height="28" rx="3" class="box" />
   <text x="666.0" y="476.9" class="object-label" text-anchor="start">BOX INS</text>
   <rect x="626.2" y="251.5" width="36" height="36" rx="4" class="button-panel" />

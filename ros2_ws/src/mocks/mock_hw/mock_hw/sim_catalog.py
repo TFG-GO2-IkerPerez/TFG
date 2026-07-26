@@ -240,7 +240,7 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "object_class": "ball",
         "color_name": "orange",
         "x_m": 0.00,
-        "y_m": -1.00,
+        "y_m": -0.95,
         "yaw_deg": 0.0,
         "label_dx": -0.28,
         "label_dy": 0.28,
