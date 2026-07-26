@@ -52,7 +52,8 @@ process_cmdline() {
   local pid="$1"
   # The process can disappear between the ownership check and this read. Let
   # cat own the open so its error redirection also covers that race.
-  tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true
+  # shellcheck disable=SC2002  # cat avoids a redirection race if /proc exits here.
+  cat "/proc/$pid/cmdline" 2>/dev/null | tr '\0' ' ' || true
 }
 
 process_has_repo_marker() {
