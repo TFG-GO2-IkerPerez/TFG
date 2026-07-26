@@ -67,7 +67,7 @@
 
   <!-- Front sensors are mounted on the Go2 shell, not on the hidden mobile base. -->
   <link name="base_scan"/>
-  <joint name="lidar_joint" type="fixed"><parent link="go2_trunk_link"/><child link="base_scan"/><origin xyz="0.30 0 -0.075" rpy="0 0 0"/></joint>
+  <joint name="lidar_joint" type="fixed"><parent link="go2_trunk_link"/><child link="base_scan"/><origin xyz="0.30 0 -0.115" rpy="0 0 0"/></joint>
   <link name="imu_link"/>
   <joint name="imu_joint" type="fixed"><parent link="base_link"/><child link="imu_link"/><origin xyz="-0.02557 0 0.30232" rpy="0 0 0"/></joint>
   <link name="camera_link"/>

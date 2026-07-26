@@ -1531,6 +1531,127 @@ def test_abort_safe_goal_dispatches_after_cancel_timeout(monkeypatch) -> None:
     assert subject.deferred_nav_goal is None
 
 
+def test_emergency_abort_waits_for_terminal_then_releases_runtime_for_new_order() -> (
+    None
+):
+    """An abort handoff must never overlap goals or strand the next command."""
+
+    class PendingResult:
+        def __init__(self) -> None:
+            self.callback = None
+
+        def add_done_callback(self, callback) -> None:  # noqa: ANN001
+            self.callback = callback
+
+    class ActiveGoal:
+        def __init__(self, result: PendingResult) -> None:
+            self.result = result
+            self.cancel_calls = 0
+
+        def cancel_goal_async(self) -> None:
+            self.cancel_calls += 1
+
+        def get_result_async(self) -> PendingResult:
+            return self.result
+
+    terminal = PendingResult()
+    active_goal = ActiveGoal(terminal)
+    dispatched: list[dict[str, object]] = []
+    phases: list[str] = []
+    subject = sim_adapter.TurtleBotHriAdapter.__new__(sim_adapter.TurtleBotHriAdapter)
+    subject.nav_generation = 4
+    subject.active_nav_goal = active_goal
+    subject.active_nav_goal_generation = 4
+    subject.active_nav_result_future = terminal
+    subject.nav_request_pending = False
+    subject.nav_request_generation = 0
+    subject.nav_cancel_pending = False
+    subject.nav_cancel_owner_generation = 0
+    subject.nav_cancel_source_generation = 0
+    subject.nav_cancel_deadline = 0.0
+    subject.nav_cancel_timeout_s = 2.0
+    subject.nav_goal_deadline = 30.0
+    subject.nav_progress_pose = None
+    subject.nav_progress_yaw = None
+    subject.nav_progress_at = 0.0
+    subject.deferred_nav_goal = None
+    subject.nav_queue = []
+    subject.pending_task = None
+    subject.pending_execution_result = None
+    subject.pending_execution_deadline = 0.0
+    subject.interaction_approach = None
+    subject.interaction_animation = None
+    subject.interaction_generation = 0
+    subject.object_runtime = {}
+    subject.arm_state = {}
+    subject.visible_interactable_objects = {}
+    subject.button_depression_m = 0.0
+    subject.nav_dwell_until = 0.0
+    subject.nav_dwell_time_s = 0.0
+    subject.nav_route_name = "patrol"
+    subject.pending_orbital_refresh_deadline = 0.0
+    subject.pending_discovery_scan = False
+    subject.snapshot_target_key = None
+    subject.guided_route_active = False
+    subject.guided_route_id = None
+    subject.guided_route_total = 0
+    subject.guided_route_index = -1
+    subject.guided_current_waypoint = None
+    subject.guided_transit_active = False
+    subject.guided_continue_pending = False
+    subject.recovery_active = False
+    subject.recovery_fallbacks = []
+    subject.recovery_action = None
+    subject.recovery_deadline = 0.0
+    subject.motion_twist = None
+    subject.motion_kind = None
+    subject.status = {}
+    subject.action_sequence = 5
+    subject.active_action_id = "sim-000005"
+    subject.active_command_id = "patrol-1"
+    subject.active_action_started_at = "old"
+    subject.active_action = "patrol_route"
+    subject.active_target = "route"
+    subject.current_action_state = {"phase": "navigating", "action": "patrol_route"}
+    subject._dispatch_nav_goal = lambda goal: dispatched.append(dict(goal))
+    subject._publish_zero_twist = lambda: None
+    subject._publish_status = lambda: None
+    subject._sync_gazebo_object = lambda _key: None
+    subject._sync_gazebo_button_plunger = lambda _key: None
+    subject._set_action_state = lambda phase, *_args, **_kwargs: (
+        phases.append(phase),
+        setattr(subject, "current_action_state", {"phase": phase}),
+    )
+
+    subject._emergency_abort_to_safe_zone()
+
+    assert active_goal.cancel_calls == 1
+    assert terminal.callback is not None
+    assert dispatched == []
+    assert subject.nav_cancel_pending is True
+    assert subject.deferred_nav_goal is not None
+
+    terminal.callback(SimpleNamespace(result=lambda: SimpleNamespace(status=5)))
+
+    assert subject.nav_cancel_pending is False
+    assert subject.deferred_nav_goal is None
+    assert len(dispatched) == 1
+
+    subject.recovery_fallbacks = []
+    subject._advance_recovery(0)
+
+    assert subject.recovery_active is False
+    assert phases[-1] == "canceled"
+    assert (
+        subject._prepare_action_identity(
+            SimpleNamespace(action="move_forward", target="base", command_id="move-2")
+        )
+        is False
+    )
+    assert subject.active_command_id == "move-2"
+    assert subject.active_action == "move_forward"
+
+
 def test_navigation_timeout_clears_terminal_workflow_state(monkeypatch) -> None:
     canceled: list[str] = []
 

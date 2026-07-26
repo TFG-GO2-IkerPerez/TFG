@@ -580,3 +580,42 @@ def test_guided_object_route_uses_canonical_targets_and_real_nav_goals() -> None
         assert route_targets <= set(
             interactables
         ), f"{scenario} must expose every guided-object route target"
+
+
+@pytest.mark.parametrize("scenario", sorted(SCENARIOS))
+def test_active_route_waypoints_keep_clear_corridors_to_safe_zone(
+    scenario: str,
+    tmp_path: Path,
+) -> None:
+    """Every active route/exploration/patrol waypoint must reach SAFE.
+
+    Route markers, checkpoints and floor zones are goals only; physical scenario
+    obstacles and interactables are the only blockers. A route around an obstacle
+    is valid; requiring a straight line would reject the obstacle-course maps.
+    """
+    _definition, stations, interactables, _obstacles = scenario_visual_catalog(scenario)
+    safe_goal = _goal(stations["safe_zone"])
+    dynamic_blockers = [
+        _object_blocker(key, item) for key, item in interactables.items()
+    ]
+    grid, blocked = _build_navigation_grid(tmp_path, scenario, dynamic_blockers)
+    active_goals = {
+        (round(goal["x_m"], 6), round(goal["y_m"], 6))
+        for _name, goal in _scenario_targets(stations, interactables)
+    }
+
+    for route_name, steps in ROUTES.items():
+        if route_name == "guided_objects":
+            continue
+        for index, step in enumerate(steps):
+            waypoint = _goal(step)
+            waypoint_key = (round(waypoint["x_m"], 6), round(waypoint["y_m"], 6))
+            if waypoint_key not in active_goals or waypoint_key == (
+                round(safe_goal["x_m"], 6),
+                round(safe_goal["y_m"], 6),
+            ):
+                continue
+            assert _astar_reachable(grid, blocked, waypoint, safe_goal), (
+                f"{scenario}:{route_name}[{index}] cannot recover "
+                f"{waypoint} -> {safe_goal}"
+            )

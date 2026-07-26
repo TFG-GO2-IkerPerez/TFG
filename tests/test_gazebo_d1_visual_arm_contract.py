@@ -240,7 +240,7 @@ def test_go2_visual_sensor_and_arm_transforms_match_rviz_description() -> None:
     expected_fixed_transforms = {
         "go2_trunk_joint": ("base_link", (0.0, 0.0, 0.260, 0.0, 0.0, 0.0)),
         "imu_joint": ("base_link", (-0.02557, 0.0, 0.30232, 0.0, 0.0, 0.0)),
-        "lidar_joint": ("go2_trunk_link", (0.30, 0.0, -0.075, 0.0, 0.0, 0.0)),
+        "lidar_joint": ("go2_trunk_link", (0.30, 0.0, -0.115, 0.0, 0.0, 0.0)),
         "camera_joint": ("go2_trunk_link", (0.31, 0.0, -0.005, 0.0, 0.0, 0.0)),
         "camera_depth_joint": ("camera_link", (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
         "camera_optical_joint": (
@@ -322,6 +322,16 @@ def test_go2_visual_sensor_and_arm_transforms_match_rviz_description() -> None:
         ) == pytest.approx(expected)
 
     trunk_z = expected_fixed_transforms["go2_trunk_joint"][1][2]
+    lidar_link_z = expected_fixed_transforms["lidar_joint"][1][2]
+    lidar_sensor = {link.attrib["name"]: link for link in model.findall("link")}[
+        "base_scan"
+    ].find("sensor[@type='ray']")
+    assert lidar_sensor is not None
+    lidar_sensor_z = _numbers(lidar_sensor.findtext("pose"))[2]
+    lidar_beam_world_z = trunk_z + lidar_link_z + lidar_sensor_z
+    # El plano debe cortar con margen la pelota de 20 cm y seguir libre del suelo.
+    assert 0.12 <= lidar_beam_world_z <= 0.18
+
     mount = expected_arm_transforms["d1_mock_mount_link"][2]
     mount_world_z = trunk_z + mount[2]
     assert mount[0] == pytest.approx(0.0)

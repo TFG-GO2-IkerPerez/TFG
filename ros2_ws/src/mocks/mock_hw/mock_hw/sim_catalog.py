@@ -240,14 +240,14 @@ INTERACTABLE_OBJECTS: dict[str, dict[str, Any]] = {
         "object_class": "ball",
         "color_name": "orange",
         "x_m": 0.00,
-        "y_m": 0.75,
+        "y_m": -1.00,
         "yaw_deg": 0.0,
         "label_dx": -0.28,
         "label_dy": 0.28,
         "collision": (0.2, 0.2, 0.2),
-        # El robot llega por el nordeste: evita el pedestal de recogida y deja
-        # una aproximacion tangible antes del empuje hacia el suroeste. Quedan
-        # 1.26 m libres para tres empujes consecutivos de 0.42 m.
+        # El robot llega desde el norte y empuja hacia el sur. El carril no
+        # cruza SAFE, rutas de retorno ni instalaciones y deja 1.26 m para tres
+        # empujes consecutivos de 0.42 m.
         "approach_goal": object_approach_pose("orange", "ball"),
         "push_clearance_m": 1.26,
         "push_count": 3,

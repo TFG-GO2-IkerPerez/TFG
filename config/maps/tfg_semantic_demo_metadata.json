@@ -261,7 +261,7 @@
       "object_class": "ball",
       "color_name": "orange",
       "x_m": 0.0,
-      "y_m": 0.75,
+      "y_m": -1.0,
       "yaw_deg": 0.0,
       "label_dx": -0.28,
       "label_dy": 0.28,
@@ -271,9 +271,9 @@
         0.2
       ],
       "approach_goal": {
-        "x_m": 0.45,
-        "y_m": 1.3,
-        "yaw_deg": -129.3
+        "x_m": 0.0,
+        "y_m": -0.25,
+        "yaw_deg": -90.0
       },
       "push_clearance_m": 1.26,
       "push_count": 3,

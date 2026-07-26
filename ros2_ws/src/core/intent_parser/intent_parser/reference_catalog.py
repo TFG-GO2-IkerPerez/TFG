@@ -18,7 +18,9 @@ REFERENCE_STATION_POSES: dict[str, tuple[float, float, float]] = {
 
 REFERENCE_OBJECT_APPROACH_POSES: dict[tuple[str, str], tuple[float, float, float]] = {
     ("green", "bottle"): (-0.75, -0.68, -90.0),
-    ("orange", "ball"): (0.45, 1.30, -129.3),
+    # Aproximacion desde el norte para empujar hacia el sur. El carril queda
+    # fuera de los retornos a SAFE y de las instalaciones fisicas.
+    ("orange", "ball"): (0.00, -0.25, -90.0),
     ("blue", "box"): (1.02, 0.05, -12.0),
     ("red", "button"): (1.26, 1.40, 48.0),
 }

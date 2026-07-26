@@ -164,7 +164,7 @@
       </link>
 
       <link name="base_scan">
-        <pose frame="go2_trunk_link">0.30 0 -0.075 0 0 0</pose>
+        <pose frame="go2_trunk_link">0.30 0 -0.115 0 0 0</pose>
         <inertial>
           <pose>0 0 0 0 0 0</pose>
           <inertia>
@@ -682,7 +682,7 @@
       <joint name="lidar_joint" type="fixed">
         <parent>go2_trunk_link</parent>
         <child>base_scan</child>
-        <pose frame="go2_trunk_link">0.30 0 -0.075 0 0 0</pose>
+        <pose frame="go2_trunk_link">0.30 0 -0.115 0 0 0</pose>
         <axis>
           <xyz>0 0 1</xyz>
         </axis>

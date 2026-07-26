@@ -41,33 +41,33 @@
   <line x1="74" y1="274.9" x2="894.0" y2="274.9" class="grid" />
   <line x1="74" y1="166.3" x2="894.0" y2="166.3" class="grid" />
   <rect x="74.0" y="112.0" width="738.6" height="706.0" rx="6" class="geofence" />
-  <rect x="671.4" y="155.4" width="97.8" height="97.8" rx="2" class="obstacle" />
-  <circle cx="551.9" cy="274.9" r="15" class="station inspection" />
-  <text x="506.3" y="235.8" class="station-label" text-anchor="start">Z23 INS</text>
-  <circle cx="399.8" cy="361.8" r="15" class="station pickup" />
-  <text x="361.8" y="335.7" class="station-label" text-anchor="start">A1 MUE</text>
-  <circle cx="280.4" cy="622.5" r="15" class="station charging" />
-  <text x="267.3" y="670.3" class="station-label" text-anchor="start">BAT CARGA</text>
-  <circle cx="226.1" cy="546.5" r="15" class="station safe" />
-  <text x="195.6" y="584.5" class="station-label" text-anchor="start">SAFE BASE</text>
-  <circle cx="644.2" cy="638.8" r="15" class="station hazard" />
-  <text x="670.3" y="684.4" class="station-label" text-anchor="start">HAZ5 RIESGO</text>
-  <circle cx="470.4" cy="660.5" r="15" class="station obstacle_course" />
-  <text x="440.0" y="706.1" class="station-label" text-anchor="start">LAB OBS</text>
-  <circle cx="329.2" cy="258.6" r="15" class="station known_checkpoint" />
-  <text x="288.0" y="221.7" class="station-label" text-anchor="start">P32 CHECK</text>
-  <circle cx="611.6" cy="389.0" r="15" class="station visual_target" />
-  <text x="646.4" y="356.4" class="station-label" text-anchor="start">Y40 VISUAL</text>
-  <rect x="180.0" y="343.8" width="16" height="25" rx="5" class="bottle" />
-  <rect x="184.0" y="335.8" width="8" height="10" rx="2" class="bottle" />
-  <text x="151.1" y="331.4" class="object-label" text-anchor="start">BOT FRAGIL</text>
-  <circle cx="220.6" cy="204.3" r="15" class="ball" />
-  <text x="190.2" y="173.9" class="object-label" text-anchor="start">BALL EMPUJE</text>
-  <rect x="663.1" y="440.1" width="34" height="28" rx="3" class="box" />
-  <text x="712.7" y="428.1" class="object-label" text-anchor="start">BOX INS</text>
-  <rect x="720.7" y="519.8" width="36" height="36" rx="4" class="button-panel" />
-  <circle cx="738.7" cy="537.8" r="10" class="button" />
-  <text x="693.1" y="572.5" class="object-label" text-anchor="start">BTN D1</text>
+  <rect x="674.1" y="192.9" width="59.7" height="59.7" rx="2" class="obstacle" />
+  <circle cx="573.6" cy="269.5" r="15" class="station inspection" />
+  <text x="528.0" y="230.4" class="station-label" text-anchor="start">Z23 INS</text>
+  <circle cx="313.0" cy="405.3" r="15" class="station pickup" />
+  <text x="274.9" y="379.2" class="station-label" text-anchor="start">A1 MUE</text>
+  <circle cx="242.4" cy="589.9" r="15" class="station charging" />
+  <text x="229.3" y="637.7" class="station-label" text-anchor="start">BAT CARGA</text>
+  <circle cx="443.3" cy="492.2" r="15" class="station safe" />
+  <text x="412.9" y="530.2" class="station-label" text-anchor="start">SAFE BASE</text>
+  <circle cx="633.4" cy="633.4" r="15" class="station hazard" />
+  <text x="659.4" y="679.0" class="station-label" text-anchor="start">HAZ5 RIESGO</text>
+  <circle cx="231.5" cy="660.5" r="15" class="station obstacle_course" />
+  <text x="201.1" y="706.1" class="station-label" text-anchor="start">LAB OBS</text>
+  <circle cx="383.6" cy="356.4" r="15" class="station known_checkpoint" />
+  <text x="342.3" y="319.5" class="station-label" text-anchor="start">P32 CHECK</text>
+  <circle cx="676.8" cy="367.2" r="15" class="station visual_target" />
+  <text x="711.6" y="334.7" class="station-label" text-anchor="start">Y40 VISUAL</text>
+  <rect x="353.8" y="631.6" width="16" height="25" rx="5" class="bottle" />
+  <rect x="357.8" y="623.6" width="8" height="10" rx="2" class="bottle" />
+  <text x="324.9" y="619.2" class="object-label" text-anchor="start">BOT FRAGIL</text>
+  <circle cx="443.3" cy="600.8" r="15" class="ball" />
+  <text x="412.9" y="570.4" class="object-label" text-anchor="start">BALL EMPUJE</text>
+  <rect x="616.4" y="489.0" width="34" height="28" rx="3" class="box" />
+  <text x="666.0" y="476.9" class="object-label" text-anchor="start">BOX INS</text>
+  <rect x="626.2" y="251.5" width="36" height="36" rx="4" class="button-panel" />
+  <circle cx="644.2" cy="269.5" r="10" class="button" />
+  <text x="598.6" y="304.2" class="object-label" text-anchor="start">BTN D1</text>
   <text x="940.0" y="148.0" class="legend-title" text-anchor="start">Lectura operativa</text>
   <text x="940.0" y="184.0" class="legend" text-anchor="start">Borde rojo: geofence fisico y logico</text>
   <text x="940.0" y="211.0" class="legend" text-anchor="start">Gris: obstaculos con colision</text>
