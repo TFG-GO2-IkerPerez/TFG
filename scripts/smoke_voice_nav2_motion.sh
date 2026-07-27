@@ -82,7 +82,7 @@ baseline_event_id = max(
 payload = {
     "text": os.environ["COMMAND_TEXT"],
     "auto_confirm": True,
-    "allow_preempt": True,
+    "allow_preempt": False,
     "source": "smoke_voice_nav2_motion",
 }
 request = urllib.request.Request(
@@ -107,6 +107,7 @@ if actual_action not in {
 terminal = {"completed", "failed", "blocked", "canceled", "emergency_stopped"}
 deadline = time.monotonic() + 60.0
 cursor = baseline_event_id
+action_id = None
 seen = []
 last_state = {}
 while time.monotonic() < deadline:
@@ -117,6 +118,13 @@ while time.monotonic() < deadline:
         if not isinstance(state, dict) or state.get("action") != actual_action:
             continue
         phase = str(state.get("phase") or "")
+        candidate_id = str(state.get("action_id") or "")
+        if action_id is None:
+            if phase in terminal or not candidate_id or candidate_id == "none":
+                continue
+            action_id = candidate_id
+        if candidate_id != action_id:
+            continue
         if phase and (not seen or seen[-1] != phase):
             seen.append(phase)
         last_state = state
@@ -128,7 +136,7 @@ while time.monotonic() < deadline:
             if state.get("can_accept_normal_command") is True:
                 print(
                     "[TFG] Movimiento completo y runtime liberado "
-                    f"(fases={seen})."
+                    f"(action_id={action_id}, fases={seen})."
                 )
                 raise SystemExit(0)
     time.sleep(0.15)

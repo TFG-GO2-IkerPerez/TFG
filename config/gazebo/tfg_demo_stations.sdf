@@ -700,7 +700,7 @@
         </material>
       </visual>
       <collision name="physical_fixture">
-        <pose>0.000 0.800 0.250 0.000000 0.000000 0.000000</pose>
+        <pose>-0.670 -0.670 0.250 0.000000 0.000000 0.000000</pose>
         <geometry>
           <box>
             <size>0.180 0.360 0.500</size>
@@ -708,7 +708,7 @@
         </geometry>
       </collision>
       <visual name="charger_body">
-        <pose>0.000 0.800 0.220 0.000000 0.000000 0.000000</pose>
+        <pose>-0.670 -0.670 0.220 0.000000 0.000000 0.000000</pose>
         <geometry>
           <box>
             <size>0.14 0.34 0.44</size>
@@ -720,7 +720,7 @@
         </material>
       </visual>
       <visual name="charger_face">
-        <pose>-0.075 0.800 0.250 0.000000 0.000000 0.000000</pose>
+        <pose>-0.745 -0.670 0.250 0.000000 0.000000 0.000000</pose>
         <geometry>
           <box>
             <size>0.015 0.22 0.25</size>
@@ -732,7 +732,7 @@
         </material>
       </visual>
       <visual name="charger_contacts">
-        <pose>-0.087 0.800 0.150 0.000000 0.000000 0.000000</pose>
+        <pose>-0.757 -0.670 0.150 0.000000 0.000000 0.000000</pose>
         <geometry>
           <box>
             <size>0.018 0.12 0.05</size>
@@ -934,7 +934,7 @@
         </material>
       </visual>
       <collision name="physical_fixture">
-        <pose>0.000 0.800 0.200 0.000000 0.000000 0.000000</pose>
+        <pose>0.000 -0.800 0.200 0.000000 0.000000 0.000000</pose>
         <geometry>
           <box>
             <size>0.400 0.300 0.400</size>
@@ -942,7 +942,7 @@
         </geometry>
       </collision>
       <visual name="hazard_container">
-        <pose>0.000 0.800 0.180 0.000000 0.000000 0.200000</pose>
+        <pose>0.000 -0.800 0.180 0.000000 0.000000 0.200000</pose>
         <geometry>
           <box>
             <size>0.34 0.24 0.3</size>
@@ -954,7 +954,7 @@
         </material>
       </visual>
       <visual name="hazard_lid">
-        <pose>0.000 0.800 0.350 0.000000 0.000000 0.200000</pose>
+        <pose>0.000 -0.800 0.350 0.000000 0.000000 0.200000</pose>
         <geometry>
           <box>
             <size>0.37 0.27 0.045</size>
@@ -966,7 +966,7 @@
         </material>
       </visual>
       <visual name="hazard_stripe">
-        <pose>-0.180 0.925 0.180 0.000000 0.000000 0.200000</pose>
+        <pose>-0.180 -0.675 0.180 0.000000 0.000000 0.200000</pose>
         <geometry>
           <box>
             <size>0.18 0.012 0.18</size>

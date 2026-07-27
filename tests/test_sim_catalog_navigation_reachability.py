@@ -425,6 +425,29 @@ def test_every_visible_goal_is_reachable_as_a_chain_on_generated_map(
     )
 
 
+@pytest.mark.parametrize("scenario", sorted(SCENARIOS))
+def test_every_visible_station_retains_a_route_back_to_safe_zone(
+    scenario: str,
+    tmp_path: Path,
+) -> None:
+    _definition, stations, interactables, _obstacles = scenario_visual_catalog(scenario)
+    if "safe_zone" not in stations:
+        pytest.fail(f"{scenario} does not expose the mandatory safe zone")
+
+    dynamic_blockers = [
+        _object_blocker(key, item) for key, item in interactables.items()
+    ]
+    grid, blocked = _build_navigation_grid(tmp_path, scenario, dynamic_blockers)
+    safe_goal = _goal(stations["safe_zone"])
+    for station_key, station in stations.items():
+        assert _astar_reachable(
+            grid,
+            blocked,
+            _goal(station),
+            safe_goal,
+        ), f"{scenario}:{station_key} has no route back to safe_zone"
+
+
 def test_discovery_motion_affordances_publish_executable_goals_for_all_slots(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

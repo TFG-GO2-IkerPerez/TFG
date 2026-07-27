@@ -145,8 +145,12 @@ STATIONS: dict[str, dict[str, Any]] = {
         "marker_id": "7",
         "color": (0.12, 0.8, 0.4),
         "fixture": {
-            "offset_x_m": 0.0,
-            "offset_y_m": 0.80,
+            "offset_x_m": -0.67,
+            # La instalacion queda al exterior de la ruta hacia SAFE. Asi una
+            # parada junto al cargador no encierra la base dentro de
+            # PolygonStop cuando se solicita volver a casa. El desplazamiento
+            # diagonal conserva tambien el corredor sur entre HAZ-5 y LAB-31.
+            "offset_y_m": -0.67,
             "sx": 0.18,
             "sy": 0.36,
             "height_m": 0.50,
@@ -172,7 +176,10 @@ STATIONS: dict[str, dict[str, Any]] = {
         "color": (0.92, 0.14, 0.12),
         "fixture": {
             "offset_x_m": 0.0,
-            "offset_y_m": 0.80,
+            # HAZ-5 debe quedar detras de su pad respecto de SAFE. La
+            # colocacion anterior obligaba a Nav2 a entrar en PolygonStop
+            # durante el repliegue y anulaba incluso las rutas alternativas.
+            "offset_y_m": -0.80,
             "sx": 0.40,
             "sy": 0.30,
             "height_m": 0.40,

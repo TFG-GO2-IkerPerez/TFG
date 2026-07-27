@@ -9,6 +9,10 @@ def _read(relative_path: str) -> str:
     return (REPO_ROOT / relative_path).read_text(encoding="utf-8")
 
 
+def _compact_shell(source: str) -> str:
+    return " ".join(source.replace("\\\n", " ").split())
+
+
 def test_cleanup_help_flags_are_side_effect_free(tmp_path: Path) -> None:
     for relative_path in (
         "scripts/clean_repo.sh",
@@ -575,14 +579,17 @@ def test_action_catalog_uses_authoritative_orbital_inventory_for_object_action()
     None
 ):
     content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+    compact = _compact_shell(content)
 
     fixture = content.index("require_catalog_perception_object()")
     fixture_call = content.index("require_catalog_perception_object\n")
-    visual_action = content.index(
-        'submit_expected "find_visual_target" "robot, busca la pelota naranja"'
+    visual_action = compact.index(
+        'submit_expected "find_visual_target" '
+        '"robot, busca la pelota naranja" completed 120'
     )
 
-    assert fixture < fixture_call < visual_action
+    assert fixture < fixture_call
+    assert visual_action > compact.index("require_catalog_perception_object")
     assert 'item.get("object_class") == "ball"' in content
     assert 'item.get("color") == "orange"' in content
     assert 'target.get("motion_target_ready") is True' in content
@@ -608,16 +615,21 @@ def test_action_catalog_starts_exploration_from_orbital_inventory() -> None:
 
 def test_action_catalog_releases_payload_and_restores_safe_start() -> None:
     content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+    compact = _compact_shell(content)
 
-    pick = content.index(
+    pick = compact.index(
         'submit_expected "pick_marker_object" '
-        '"robot, recoge la muestra del marcador aruco 23"'
+        '"robot, recoge la muestra del marcador aruco 23" completed 120'
     )
-    held = content.index('wait_status_contains \'"held_object": "sample_23"\' 90')
-    release = content.index('submit_expected "gripper_open" "robot, abre pinza"')
-    released = content.index("wait_status_contains '\"held_object\": null' 45")
-    home = content.index('submit_expected "return_home" "robot, vuelve a casa"')
-    safe = content.index(
+    held = compact.index('wait_status_contains \'"held_object": "sample_23"\' 90')
+    release = compact.index(
+        'submit_expected "gripper_open" "robot, abre pinza" completed 60'
+    )
+    released = compact.index("wait_status_contains '\"held_object\": null' 45")
+    home = compact.index(
+        'submit_expected "return_home" "robot, vuelve a casa" completed 120'
+    )
+    safe = compact.index(
         'wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120',
         home,
     )
@@ -627,39 +639,93 @@ def test_action_catalog_releases_payload_and_restores_safe_start() -> None:
 
 def test_action_catalog_serializes_physical_navigation_before_recovery() -> None:
     content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+    compact = _compact_shell(content)
 
     assert "/api/runtime/events-snapshot?last_id=" in content
     assert 'state.get("can_accept_normal_command") is not True' in content
     for command in (
-        'submit_expected "move_forward" "robot, avanza medio metro" 1 60',
-        'submit_expected "move_backward" "robot, retrocede medio metro" 1 60',
-        'submit_expected "turn_left" "robot, gira izquierda 45 grados" 1 60',
-        'submit_expected "turn_right" "robot, gira derecha 45 grados" 1 60',
-        'submit_expected "go_to_pose" "robot, ve al punto 32" 1 120',
-        'submit_expected "return_home" "robot, vuelve al origen" 1 120',
+        'submit_expected "move_forward" "robot, avanza medio metro" completed 60',
+        'submit_expected "move_backward" "robot, retrocede medio metro" completed 60',
+        'submit_expected "turn_left" "robot, gira izquierda 45 grados" completed 60',
+        'submit_expected "turn_right" "robot, gira derecha 45 grados" completed 60',
+        'submit_expected "go_to_pose" "robot, ve al punto 32" completed 120',
+        'submit_expected "return_home" "robot, vuelve al origen" completed 120',
+        'submit_expected "go_to_charging_station" "robot, ve a la estacion de carga" completed 120',
+        'submit_expected "inspect_hazard_zone" "robot, inspecciona el vertido peligroso" completed 120',
+        'submit_expected "find_visual_target" "robot, busca la pelota naranja" completed 120',
+        'submit_expected "approach_marker" "robot, acercate al marcador aruco 23" completed 120',
+        'submit_expected "inspect_marker" "robot, inspecciona el marcador aruco 23" completed 120',
+        'submit_expected "pick_marker_object" "robot, recoge la muestra del marcador aruco 23" completed 120',
+        'submit_expected "take_snapshot" "robot, captura camara externa" completed 60',
+        'submit_expected "arm_ready" "robot, prepara brazo" completed 60',
+        'submit_expected "gripper_open" "robot, abre pinza" completed 60',
+        'submit_expected "gripper_close" "robot, cierra pinza" completed 60',
+        'submit_expected "arm_stow" "robot, recoge brazo" completed 60',
     ):
-        assert command in content
+        assert command in compact
 
-    point = content.index('submit_expected "go_to_pose" "robot, ve al punto 32" 1 120')
-    home = content.index(
-        'submit_expected "return_home" "robot, vuelve al origen" 1 120',
+    point = compact.index(
+        'submit_expected "go_to_pose" "robot, ve al punto 32" completed 120'
+    )
+    home = compact.index(
+        'submit_expected "return_home" "robot, vuelve al origen" completed 120',
         point,
     )
     assert point < home
 
 
-def test_action_catalog_canonicalizes_start_before_relative_motion() -> None:
+def test_action_catalog_only_preempts_deliberate_route_handoffs_and_stops() -> None:
+    content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+    compact = _compact_shell(content)
+
+    assert '"allow_preempt": os.environ["ALLOW_PREEMPT"] == "1"' in content
+    assert (
+        'submit_expected "patrol_route" '
+        '"robot, patrulla la ruta de inspeccion" started 30'
+    ) in compact
+    assert (
+        'submit_expected "patrol_hazardous_zones" '
+        '"robot, patrulla las zonas peligrosas" started 30 1'
+    ) in compact
+    assert (
+        'submit_expected "explore_environment" '
+        '"robot, explora el laboratorio" started 30 1'
+    ) in compact
+    assert (
+        compact.count(
+            'submit_expected "emergency_abort_to_safe_zone" '
+            '"robot, aborta emergencia a zona segura" completed 120 1'
+        )
+        == 2
+    )
+    assert 'submit_expected "stop" "robot para" none 30 1' in compact
+
+
+def test_action_catalog_binds_wait_to_a_fresh_action_id() -> None:
     content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
 
-    reset = content.index(
-        'submit_expected "return_home" "robot, vuelve al origen" 1 120'
+    bind = content.index("if action_id is None:")
+    reject_missing_id = content.index("if not candidate_id or candidate_id", bind)
+    assign = content.index("action_id = candidate_id", reject_missing_id)
+    exact_match = content.index("if candidate_id != action_id:", assign)
+    assert bind < reject_missing_id < assign < exact_match
+    assert "if phase in terminal or not candidate_id" not in content
+    assert "Synchronous" in content
+
+
+def test_action_catalog_canonicalizes_start_before_relative_motion() -> None:
+    content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+    compact = _compact_shell(content)
+
+    reset = compact.index(
+        'submit_expected "return_home" "robot, vuelve al origen" completed 120'
     )
-    safe = content.index(
+    safe = compact.index(
         'wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120',
         reset,
     )
-    forward = content.index(
-        'submit_expected "move_forward" "robot, avanza medio metro" 1 60'
+    forward = compact.index(
+        'submit_expected "move_forward" "robot, avanza medio metro" completed 60'
     )
     assert reset < safe < forward
 
@@ -672,6 +738,9 @@ def test_motion_smoke_waits_for_terminal_runtime_before_returning() -> None:
     assert '"move_backward",' in content
     assert '"turn_left",' in content
     assert '"turn_right",' in content
+    assert '"allow_preempt": False' in content
+    assert "if action_id is None:" in content
+    assert "if candidate_id != action_id:" in content
     assert 'phase != "completed"' in content
     assert 'state.get("can_accept_normal_command") is True' in content
 

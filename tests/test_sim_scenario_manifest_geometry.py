@@ -114,6 +114,26 @@ def test_station_fixtures_are_offset_from_their_navigation_pads() -> None:
         assert math.hypot(dx, dy) >= MIN_FIXTURE_CLEARANCE_M, station_key
 
 
+def test_station_fixtures_leave_the_safe_zone_egress_side_open() -> None:
+    safe = STATIONS["safe_zone"]
+    safe_x = float(safe["x_m"])
+    safe_y = float(safe["y_m"])
+
+    for station_key, station in STATIONS.items():
+        fixture = station.get("fixture")
+        if not isinstance(fixture, dict):
+            continue
+        yaw = math.radians(float(station.get("yaw_deg", 0.0)))
+        local_x = float(fixture["offset_x_m"])
+        local_y = float(fixture["offset_y_m"])
+        fixture_dx = math.cos(yaw) * local_x - math.sin(yaw) * local_y
+        fixture_dy = math.sin(yaw) * local_x + math.cos(yaw) * local_y
+        safe_dx = safe_x - float(station["x_m"])
+        safe_dy = safe_y - float(station["y_m"])
+
+        assert fixture_dx * safe_dx + fixture_dy * safe_dy <= 0.0, station_key
+
+
 def test_pickup_sample_is_visible_above_fixture_without_its_own_collision() -> None:
     model = swg.build_sdf(scenario="lab_semantic").getroot().find("model")
     assert model is not None

@@ -17,13 +17,15 @@ source "$repo_root/scripts/source_active_simulation_env.sh"
 submit_expected() {
   local expected_action="$1"
   local text="$2"
-  local wait_for_completion="${3:-0}"
+  local wait_policy="${3:-none}"
   local completion_timeout="${4:-120}"
+  local allow_preempt="${5:-0}"
   EXPECTED_ACTION="$expected_action" \
     COMMAND_TEXT="$text" \
     VOICE_GATEWAY_PORT="$port" \
-    WAIT_FOR_COMPLETION="$wait_for_completion" \
+    WAIT_POLICY="$wait_policy" \
     COMPLETION_TIMEOUT="$completion_timeout" \
+    ALLOW_PREEMPT="$allow_preempt" \
     python3 - <<'PY'
 import json
 import os
@@ -46,7 +48,14 @@ def last_event_id() -> int:
     )
 
 
-def wait_completed(expected: str, baseline: int, timeout_seconds: float) -> None:
+def wait_for_action(
+    expected: str,
+    baseline: int,
+    timeout_seconds: float,
+    policy: str,
+) -> None:
+    if policy not in {"started", "completed"}:
+        raise SystemExit(f"[FAIL] Politica de espera desconocida: {policy}")
     terminal = {"completed", "failed", "blocked", "canceled", "emergency_stopped"}
     deadline = time.monotonic() + timeout_seconds
     cursor = baseline
@@ -60,15 +69,26 @@ def wait_completed(expected: str, baseline: int, timeout_seconds: float) -> None
             state = event.get("state", {})
             if not isinstance(state, dict) or state.get("action") != expected:
                 continue
-            candidate_id = str(state.get("action_id") or "")
-            if action_id is None and candidate_id and candidate_id != "none":
-                action_id = candidate_id
-            if action_id is not None and candidate_id not in {"", "none", action_id}:
-                continue
             phase = str(state.get("phase") or "")
+            candidate_id = str(state.get("action_id") or "")
+            if action_id is None:
+                # baseline points at the last event before submission, so a
+                # matching event after the cursor is fresh. Synchronous
+                # actions may publish only their terminal state.
+                if not candidate_id or candidate_id == "none":
+                    continue
+                action_id = candidate_id
+            if candidate_id != action_id:
+                continue
             if phase and (not seen or seen[-1] != phase):
                 seen.append(phase)
             last_state = state
+            if policy == "started" and phase not in terminal:
+                print(
+                    f"[PASS] {expected} inicio con action_id={action_id} "
+                    f"(fase={phase})."
+                )
+                return
             if phase in terminal:
                 if phase != "completed":
                     raise SystemExit(
@@ -78,7 +98,7 @@ def wait_completed(expected: str, baseline: int, timeout_seconds: float) -> None
                     continue
                 print(
                     f"[PASS] {expected} alcanzo completed y libero el runtime "
-                    f"(fases={seen})."
+                    f"(action_id={action_id}, fases={seen})."
                 )
                 return
         time.sleep(0.15)
@@ -93,7 +113,7 @@ payload = json.dumps(
     {
         "text": os.environ["COMMAND_TEXT"],
         "auto_confirm": True,
-        "allow_preempt": True,
+        "allow_preempt": os.environ["ALLOW_PREEMPT"] == "1",
         "source": "smoke_voice_nav2_action_catalog",
     }
 ).encode()
@@ -112,11 +132,12 @@ outcome = body.get("outcome", {})
 if not outcome.get("executed"):
     raise SystemExit(f"[FAIL] Accion no ejecutada para {expected}: {body}")
 print(f"[PASS] {expected}: {os.environ['COMMAND_TEXT']}")
-if os.environ["WAIT_FOR_COMPLETION"] == "1":
-    wait_completed(
+if os.environ["WAIT_POLICY"] != "none":
+    wait_for_action(
         expected,
         baseline_event_id,
         float(os.environ["COMPLETION_TIMEOUT"]),
+        os.environ["WAIT_POLICY"],
     )
 PY
 }
@@ -281,50 +302,77 @@ echo "[TFG] ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
 curl -fsS "http://127.0.0.1:${port}/api/health" >/dev/null
 require_contract_actions
 
-submit_expected "return_home" "robot, vuelve al origen" 1 120
+submit_expected "return_home" "robot, vuelve al origen" completed 120
 wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120
 echo "[PASS] Catalogo iniciado desde la zona segura canonica."
 submit_expected "report_status" "robot, estado"
-submit_expected "move_forward" "robot, avanza medio metro" 1 60
-submit_expected "move_backward" "robot, retrocede medio metro" 1 60
-submit_expected "turn_left" "robot, gira izquierda 45 grados" 1 60
-submit_expected "turn_right" "robot, gira derecha 45 grados" 1 60
-submit_expected "go_to_pose" "robot, ve al punto 32" 1 120
+submit_expected "move_forward" "robot, avanza medio metro" completed 60
+submit_expected "move_backward" "robot, retrocede medio metro" completed 60
+submit_expected "turn_left" "robot, gira izquierda 45 grados" completed 60
+submit_expected "turn_right" "robot, gira derecha 45 grados" completed 60
+submit_expected "go_to_pose" "robot, ve al punto 32" completed 120
 wait_status_contains 'Punto 32 - Checkpoint conocido' 60
 echo "[PASS] Punto 32 validado como destino conocido de mapa."
-submit_expected "return_home" "robot, vuelve al origen" 1 120
+submit_expected "return_home" "robot, vuelve al origen" completed 120
 wait_odom_near "$safe_zone_x" "$safe_zone_y"
 echo "[PASS] Reset fisico a zona segura antes de probar percepcion mock."
-submit_expected "patrol_route" "robot, patrulla la ruta de inspeccion"
-submit_expected "patrol_hazardous_zones" "robot, patrulla las zonas peligrosas"
-submit_expected "explore_environment" "robot, explora el laboratorio"
+submit_expected "patrol_route" "robot, patrulla la ruta de inspeccion" started 30
+submit_expected \
+  "patrol_hazardous_zones" \
+  "robot, patrulla las zonas peligrosas" \
+  started 30 1
+submit_expected "explore_environment" "robot, explora el laboratorio" started 30 1
 wait_status_contains '"route_name": "exploration"' 20
 wait_status_contains '"scan_state": "orbital_live"' 20
 wait_status_contains '"primary_camera": "external_orbital"' 20
 wait_status_contains '"base_rotation_required_for_inventory": false' 20
 echo "[PASS] Exploracion real iniciada con inventario orbital."
-submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
+submit_expected \
+  "emergency_abort_to_safe_zone" \
+  "robot, aborta emergencia a zona segura" \
+  completed 120 1
 wait_odom_near "$safe_zone_x" "$safe_zone_y"
-submit_expected "go_to_charging_station" "robot, ve a la estacion de carga"
-submit_expected "inspect_hazard_zone" "robot, inspecciona el vertido peligroso"
-submit_expected "emergency_abort_to_safe_zone" "robot, aborta emergencia a zona segura"
+submit_expected \
+  "go_to_charging_station" \
+  "robot, ve a la estacion de carga" \
+  completed 120
+submit_expected \
+  "inspect_hazard_zone" \
+  "robot, inspecciona el vertido peligroso" \
+  completed 120
+submit_expected \
+  "emergency_abort_to_safe_zone" \
+  "robot, aborta emergencia a zona segura" \
+  completed 120 1
 wait_odom_near "$safe_zone_x" "$safe_zone_y"
 require_catalog_perception_object
-submit_expected "find_visual_target" "robot, busca la pelota naranja"
+submit_expected \
+  "find_visual_target" \
+  "robot, busca la pelota naranja" \
+  completed 120
 wait_status_contains "visual_target_found_mock" 60
 echo "[PASS] Pelota naranja validada como objetivo de percepcion orbital."
-submit_expected "approach_marker" "robot, acercate al marcador aruco 23"
-submit_expected "inspect_marker" "robot, inspecciona el marcador aruco 23"
-submit_expected "pick_marker_object" "robot, recoge la muestra del marcador aruco 23"
+submit_expected \
+  "approach_marker" \
+  "robot, acercate al marcador aruco 23" \
+  completed 120
+submit_expected \
+  "inspect_marker" \
+  "robot, inspecciona el marcador aruco 23" \
+  completed 120
+submit_expected \
+  "pick_marker_object" \
+  "robot, recoge la muestra del marcador aruco 23" \
+  completed 120
 wait_status_contains '"held_object": "sample_23"' 90
-submit_expected "take_snapshot" "robot, captura camara externa"
-submit_expected "arm_ready" "robot, prepara brazo"
-submit_expected "gripper_open" "robot, abre pinza"
+submit_expected "take_snapshot" "robot, captura camara externa" completed 60
+submit_expected "arm_ready" "robot, prepara brazo" completed 60
+submit_expected "gripper_open" "robot, abre pinza" completed 60
 wait_status_contains '"held_object": null' 45
-submit_expected "gripper_close" "robot, cierra pinza"
-submit_expected "arm_stow" "robot, recoge brazo"
-submit_expected "stop" "robot para"
-submit_expected "return_home" "robot, vuelve a casa" 1 120
+submit_expected "gripper_close" "robot, cierra pinza" completed 60
+submit_expected "arm_stow" "robot, recoge brazo" completed 60
+submit_expected "stop" "robot para" none 30 1
+submit_expected "return_home" "robot, vuelve a casa" completed 120
 wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120
 wait_status_contains '"held_object": null' 15
 
