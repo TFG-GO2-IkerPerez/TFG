@@ -1170,8 +1170,11 @@ SEMANTIC_OBSTACLES: list[dict[str, Any]] = [
     {
         "label": "Mesa de trabajo central",
         "short_label": "OF-MESA1",
-        "x_m": 0.15,
-        "y_m": -1.75,
+        # Mantiene libre el carril sur de la pelota naranja. La posicion
+        # anterior interceptaba el empuje canonico despues de que Nav2 hubiera
+        # completado correctamente la aproximacion.
+        "x_m": 0.80,
+        "y_m": -1.35,
         "sx": 0.85,
         "sy": 0.45,
         "height_m": 0.74,

@@ -27,6 +27,7 @@ from mock_hw.sim_catalog import (
     point_inside_geofence,
     scenario_visual_catalog,
 )
+from mock_hw.simulation_interaction import translation_path_has_clearance
 import sim_world_generator as swg
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -570,6 +571,53 @@ def test_office_goal_chain_remains_reachable_with_wide_corridor_margin(
         blocked,
         _scenario_targets(stations, interactables),
     )
+
+
+@pytest.mark.parametrize("scenario", sorted(SCENARIOS))
+def test_every_visible_ball_retains_its_canonical_push_corridor(
+    scenario: str,
+) -> None:
+    _definition, _stations, interactables, obstacles = scenario_visual_catalog(scenario)
+    ball = interactables.get("ball_orange")
+    if ball is None:
+        return
+
+    approach = ball["approach_goal"]
+    object_x = float(ball["x_m"])
+    object_y = float(ball["y_m"])
+    dx = object_x - float(approach["x_m"])
+    dy = object_y - float(approach["y_m"])
+    norm = math.hypot(dx, dy)
+    assert norm > 0.0
+    translation = (0.42 * dx / norm, 0.42 * dy / norm)
+
+    footprints: list[tuple[float, float, float]] = []
+    for key, item in interactables.items():
+        if key == "ball_orange":
+            continue
+        collision = item["collision"]
+        footprints.append(
+            (
+                float(item["x_m"]),
+                float(item["y_m"]),
+                max(float(collision[0]), float(collision[1])) / 2.0,
+            )
+        )
+    footprints.extend(
+        (
+            float(obstacle["x_m"]),
+            float(obstacle["y_m"]),
+            max(float(obstacle["sx"]), float(obstacle["sy"])) / 2.0,
+        )
+        for obstacle in obstacles
+    )
+
+    assert translation_path_has_clearance(
+        (object_x, object_y),
+        translation,
+        tuple(footprints),
+        min_clearance_m=0.12,
+    ), f"{scenario}: canonical ball push corridor is blocked"
 
 
 def test_guided_object_route_uses_canonical_targets_and_real_nav_goals() -> None:
