@@ -66,6 +66,26 @@ class MilestonePopen:
         raise AssertionError("poll path should be used for milestone-capable popen")
 
 
+class NvidiaMismatchPopen:
+    pid = 43212
+
+    def __init__(self, command: list[str], **kwargs: Any) -> None:
+        self.command = command
+        self.returncode = 1
+        stdout = kwargs.get("stdout")
+        if stdout is not None:
+            stdout.write(
+                "[FAIL] Runtime NVIDIA incoherente: modulo cargado 595.71.05, "
+                "modulo instalado 595.84.\n"
+                "[FAIL] Reinicia Ubuntu antes de arrancar Gazebo o RViz; "
+                "no reinstales ni repitas el arranque.\n"
+            )
+            stdout.flush()
+
+    def poll(self) -> int:
+        return self.returncode
+
+
 def build_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
@@ -331,6 +351,25 @@ def test_start_simulation_emits_startup_milestones_from_start_log(
     assert "Nav2 operativo y pose inicial publicada." in messages
     assert "Voice Gateway arrancando en red local." in messages
     assert "Demo lista." in messages
+
+
+def test_start_simulation_surfaces_actionable_failure_from_start_log(
+    tmp_path: Path,
+) -> None:
+    supervisor = ControlCenterSupervisor(
+        repo_root=build_repo(tmp_path),
+        runner=fake_runner,
+        popen_factory=NvidiaMismatchPopen,
+        async_start_jobs=False,
+        network_probes_enabled=False,
+    )
+
+    state = supervisor.start_simulation("lab_basic", "mock", visualizers=False)
+
+    assert state["status"] == "error"
+    assert state["last_error"].startswith("Reinicia Ubuntu")
+    assert supervisor._events[-1].detail["error"] == state["last_error"]
+    assert state["last_error"] in supervisor._events[-1].message
 
 
 def test_stop_cancels_start_wrapper_and_late_result_cannot_restore_runtime(

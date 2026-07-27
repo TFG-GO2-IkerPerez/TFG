@@ -582,6 +582,13 @@ evidencia con tests seleccionados mas diagnostico Git/Docker/ROS. Los modos
 reales avanzados se arman desde la UI con confirmaciones explicitas; el modo por
 defecto sigue siendo `HARDWARE_SAFE_LAB`.
 
+Tras una actualizacion del driver NVIDIA, Ubuntu puede mantener cargado el
+modulo anterior hasta el siguiente reinicio. El Centro sigue disponible, pero
+Gazebo/RViz2 no deben arrancarse en ese estado. El preflight y
+`run_voice_nav2_demo.sh` comparan el modulo cargado con el instalado y muestran
+`Reinicia Ubuntu` antes de crear o limpiar un runtime. No se debe resolver
+repitiendo el arranque ni reinstalando paquetes.
+
 ## Replay offline de observabilidad Go2
 
 Una captura read-only decodificada se puede reutilizar sin Ethernet y sin el

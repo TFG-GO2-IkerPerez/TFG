@@ -13,6 +13,8 @@ fi
 # settings so a stale .env cannot re-enable downloads or replace the model.
 # shellcheck disable=SC1091
 source "$repo_root/scripts/source_prepared_asr_env.sh"
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/nvidia_runtime_guard.sh"
 
 # Import only the prepared NIC choice. Pulling the complete real-robot DDS
 # profile into the parent process would leak CYCLONEDDS_URI into simulation.
@@ -392,7 +394,11 @@ preflight_host() {
     echo "[INFO] CYCLONEDDS_URI no fijado globalmente; los scripts de Go2/simulacion configuran su perfil cuando procede."
   fi
 
-  if command -v glxinfo >/dev/null 2>&1; then
+  nvidia_runtime_detail=""
+  if nvidia_runtime_detail="$(tfg_nvidia_runtime_mismatch_detail)"; then
+    echo "[FAIL] Runtime NVIDIA incoherente: $nvidia_runtime_detail."
+    echo "[FAIL] Reinicia Ubuntu antes de iniciar Gazebo o RViz."
+  elif command -v glxinfo >/dev/null 2>&1; then
     renderer="$(timeout 4 glxinfo -B 2>/dev/null | awk -F': ' '/OpenGL renderer string/ {print $2; exit}' || true)"
     if [[ -n "$renderer" ]]; then
       echo "[PASS] Renderer OpenGL: $renderer"

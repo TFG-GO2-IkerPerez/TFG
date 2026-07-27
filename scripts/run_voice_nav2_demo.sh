@@ -4,6 +4,8 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$repo_root/scripts/lib/docker_source_fingerprint.sh"
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/nvidia_runtime_guard.sh"
 
 backend="whisper"
 model="${TURTLEBOT3_MODEL:-waffle}"
@@ -223,6 +225,12 @@ case "$scenario" in
     ;;
 esac
 export TFG_SIM_SCENARIO="$scenario"
+
+# Gazebo Classic creates a GLX context even when its server-side rendering is
+# configured as software. After a driver update, fail before touching the
+# active simulation slot if userspace and the loaded NVIDIA module disagree.
+tfg_require_consistent_nvidia_runtime || exit 1
+
 if [[ "$scenario" == "lab_discovery" ]]; then
   # La vista orbital fija aporta el inventario inicial. El giro de la base solo
   # queda como recuperacion explicita cuando falte evidencia espacial util.

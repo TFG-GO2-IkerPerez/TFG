@@ -104,6 +104,24 @@ STARTUP_LOG_MILESTONES: tuple[tuple[str, str, str, str], ...] = (
         "Demo lista.",
     ),
 )
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+
+def start_failure_detail(log_file: Path, return_code: int) -> str:
+    fallback = f"Arranque fallo con codigo {return_code}"
+    try:
+        lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return fallback
+
+    for raw_line in reversed(lines[-100:]):
+        line = ANSI_ESCAPE_RE.sub("", raw_line).strip()
+        if line.startswith("[FAIL]"):
+            detail = line.removeprefix("[FAIL]").strip()
+            if detail:
+                return detail
+    return fallback
+
 
 ROSBAG_PRESETS = {
     "simulation_core": [
@@ -1204,15 +1222,15 @@ class ControlCenterSupervisor:
                     {"run_id": run_id, "mode": mode, "log": str(log_file)},
                 )
                 return
-            error = launch_error or f"Arranque fallo con codigo {return_code}"
+            error = launch_error or start_failure_detail(log_file, return_code)
             self._set_state(operation="error", status="error", last_error=error)
             self.emit(
                 "error",
-                "El arranque fallo.",
+                f"El arranque fallo. {error}",
                 {
                     "run_id": run_id,
                     "return_code": return_code,
-                    "error": launch_error,
+                    "error": error,
                     "log": str(log_file),
                 },
             )
