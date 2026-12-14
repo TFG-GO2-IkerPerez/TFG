@@ -72,6 +72,7 @@ const realPresenceCheck = document.getElementById("real-presence-check");
 const realMapCheck = document.getElementById("real-map-check");
 const realFullCheck = document.getElementById("real-full-check");
 const realModeOutput = document.getElementById("real-mode-output");
+const realRuntimeProfileStatus = document.getElementById("real-runtime-profile-status");
 const realPhaseStatus = document.getElementById("real-phase-status");
 const realMotionPermission = document.getElementById("real-motion-permission");
 const realTelemetryStatus = document.getElementById("real-telemetry-status");
@@ -83,6 +84,7 @@ const realRosActionStatus = document.getElementById("real-ros-action-status");
 const realBlockingGates = document.getElementById("real-blocking-gates");
 const realEmergencyResult = document.getElementById("real-emergency-result");
 const recordButton = document.getElementById("record-button");
+const recordAvailabilityStatus = document.getElementById("record-availability-status");
 const recordingStatus = document.getElementById("recording-status");
 const microphoneSelect = document.getElementById("microphone-select");
 const microphoneStatus = document.getElementById("microphone-status");
@@ -191,6 +193,8 @@ let hriBusy = false;
 let centerOnline = false;
 let clientBusy = false;
 let scenarioSelectTouched = false;
+let go2InterfaceTouched = false;
+let realModeSelectTouched = false;
 let candidateCommandText = "";
 let candidateActionName = "";
 let semanticCanonicalCommandText = "";
@@ -875,6 +879,58 @@ function lockButton(button, disabled, reason = "") {
   button.title = disabled ? reason : "";
 }
 
+function microphoneAvailability(state, context) {
+  const locks = state?.ui_locks || {};
+  const transitionReason = locks.message || "Cambio de runtime en curso.";
+  if (!context.online) {
+    return {
+      available: false,
+      code: "control_center_offline",
+      message: "Voz no disponible: el Centro de Control esta desconectado.",
+    };
+  }
+  if (locks.transitioning === true) {
+    return {
+      available: false,
+      code: "transitioning",
+      message: `Voz pausada durante la transicion: ${transitionReason}`,
+    };
+  }
+  if (state?.gateway?.available !== true) {
+    return {
+      available: false,
+      code: "gateway_unavailable",
+      message: "Voz no disponible: el gateway HRI esta parado.",
+    };
+  }
+  if (context.clientBusy) {
+    return {
+      available: false,
+      code: "request_in_flight",
+      message: "Voz pausada mientras termina la solicitud actual.",
+    };
+  }
+  if (context.hriBusy) {
+    return {
+      available: false,
+      code: "hri_busy",
+      message: "Voz pausada mientras se procesa la orden anterior.",
+    };
+  }
+  if (locks.can_use_hri !== true) {
+    return {
+      available: false,
+      code: "hri_locked",
+      message: "Voz no disponible para el estado actual del sistema.",
+    };
+  }
+  return {
+    available: true,
+    code: "ready",
+    message: "Voz disponible.",
+  };
+}
+
 function renderUiLocks(state) {
   const locks = state?.ui_locks || {};
   const actionState = runtimeStateFromControlState(state);
@@ -883,6 +939,8 @@ function renderUiLocks(state) {
   const transitionReason = locks.message || "Operacion en curso.";
   const offlineReason = "Centro de Control desconectado. Reabre el icono o pulsa Reintentar.";
   const busyReason = clientBusy ? "Solicitud enviada. Esperando respuesta del Centro." : "";
+  const realInterfaceReady = Boolean(go2Interface?.value.trim());
+  const realReadonlyConfirmed = realReadonlyCheck?.checked === true;
   const runtimeBusy = isRuntimeBusy(actionState);
   const runtimeEmergency = isRuntimeEmergency(actionState);
   const runtimeReason = runtimeBusy
@@ -892,16 +950,47 @@ function renderUiLocks(state) {
       : "";
   const reason = !online ? offlineReason : busyReason || runtimeReason || transitionReason;
   const canStartSimulation = online && !clientBusy && locks.can_start_simulation !== false;
-  const canStartReal = online && !clientBusy && locks.can_start_real_safe !== false;
+  const canStartReal = online
+    && !clientBusy
+    && locks.can_start_real_safe !== false
+    && realInterfaceReady
+    && realReadonlyConfirmed;
+  const realStartReason = !online || clientBusy || locks.can_start_real_safe === false
+    ? reason
+    : !realInterfaceReady
+      ? "Indica y verifica presencialmente la interfaz Ethernet del Go2."
+      : !realReadonlyConfirmed
+        ? "Confirma que el arranque es solo lectura y no autoriza movimiento."
+        : reason;
   const canStop = online && !clientBusy && locks.can_stop !== false;
   const canOpenTools = online && !clientBusy && locks.can_open_tools !== false;
-  const canUseHri = online && !clientBusy && locks.can_use_hri === true && !hriBusy;
+  const microphone = microphoneAvailability(state, {
+    online,
+    clientBusy,
+    hriBusy,
+  });
+  const canUseHri = microphone.available;
   const candidatePriority = isPriorityCommandText(candidateCommandText) || isPriorityAction(candidateActionName);
   const candidateBlockedByRuntime = (runtimeBusy || runtimeEmergency) && !candidatePriority;
   const hardwareConfirmationPending = Boolean(pendingHardwareConfirmation);
   const simulationDialogueAutoExecute = actionGraphMode === "SIMULATION";
   const canRosbag = online && !clientBusy && locks.can_start_rosbag === true;
   const selectedRealModeNeedsMotion = realModeSelect?.value !== "HARDWARE_SAFE_LAB";
+  const launchedRealProfile = String(
+    locks.real_runtime_profile
+    || state?.real_operational_truth?.runtime_profile?.launched_profile
+    || "",
+  );
+  const gatewayRealProfile = String(
+    locks.real_gateway_profile
+    || state?.real_operational_truth?.runtime_profile?.gateway_deployment_profile
+    || "",
+  );
+  const selectedProfileMatchesRuntime = Boolean(
+    realModeSelect?.value
+    && launchedRealProfile === realModeSelect.value
+    && gatewayRealProfile === realModeSelect.value,
+  );
   const selectedApprovalProfile = realApprovalProfileByMode[realModeSelect?.value];
   const approvalProfiles = Array.isArray(state?.go2_command_set?.approval?.profiles)
     ? state.go2_command_set.approval.profiles
@@ -911,18 +1000,25 @@ function renderUiLocks(state) {
       state?.go2_command_set?.approval?.valid === true
       && approvalProfiles.includes(selectedApprovalProfile)
     );
-  const realGateReason = !locks.release_gate_eligible
+  const realGateReason = !launchedRealProfile || launchedRealProfile === "IDLE"
+    ? "Primero inicia el runtime Go2 seguro. La seleccion de fase no arranca procesos."
+    : !selectedProfileMatchesRuntime
+      ? `El perfil seleccionado no coincide con el runtime vivo (${launchedRealProfile} / ${gatewayRealProfile || "gateway sin perfil"}).`
+      : !locks.release_gate_eligible
     ? "Falta release evidence HRI v2 completa, integra y fresca."
     : !locks.command_set_approval_valid
       ? "Falta aprobacion privada vigente del command-set para esta fase."
       : !approvalCoversSelectedMode
         ? "La aprobacion privada no autoriza la fase real seleccionada."
       : reason;
-  const canArmSelectedRealMode = !selectedRealModeNeedsMotion
-    || (locks.can_arm_real_motion === true && approvalCoversSelectedMode);
+  const canArmSelectedRealMode = selectedProfileMatchesRuntime
+    && (
+      !selectedRealModeNeedsMotion
+      || (locks.can_arm_real_motion === true && approvalCoversSelectedMode)
+    );
 
   lockButton(startSimulationButton, !canStartSimulation, reason);
-  lockButton(startRealButton, !canStartReal, reason);
+  lockButton(startRealButton, !canStartReal, realStartReason);
   lockButton(stopButton, !canStop, reason);
   lockButton(closeToolsButton, !canOpenTools, reason);
   lockButton(startRosbagButton, !canRosbag, reason);
@@ -947,7 +1043,11 @@ function renderUiLocks(state) {
     hideActionGraphConfirm();
   }
   lockButton(abortSafeButton, !online || clientBusy || !state?.gateway?.available, reason);
-  lockButton(recordButton, !canUseHri, reason);
+  lockButton(recordButton, !canUseHri, microphone.message);
+  if (recordAvailabilityStatus) {
+    recordAvailabilityStatus.textContent = microphone.message;
+    recordAvailabilityStatus.dataset.state = microphone.code;
+  }
   quickCommandButtons.forEach((button) => {
     const priority = isPriorityCommandText(button.dataset.command || "");
     lockButton(button, !canUseHri || ((runtimeBusy || runtimeEmergency) && !priority), reason);
@@ -2281,17 +2381,22 @@ function renderRuntimeAction(state, options = {}) {
 }
 
 function renderRealOperationalTruth(truth) {
-  if (!realPhaseStatus || !realMotionPermission || !realTelemetryStatus || !realBridgeStatus || !realCommandSetStatus || !realReleaseGateStatus || !realApprovalStatus || !realRosActionStatus || !realBlockingGates) {
+  if (!realRuntimeProfileStatus || !realPhaseStatus || !realMotionPermission || !realTelemetryStatus || !realBridgeStatus || !realCommandSetStatus || !realReleaseGateStatus || !realApprovalStatus || !realRosActionStatus || !realBlockingGates) {
     return;
   }
   const configured = truth?.configured_phase || {};
+  const runtimeProfile = truth?.runtime_profile || {};
   const rosAction = truth?.ros_action || {};
   const telemetry = truth?.telemetry || {};
   const motionPermitted = truth?.motion_permitted === true;
+  const launchedProfile = runtimeProfile.launched_profile || "Sin proceso";
+  const gatewayProfile = runtimeProfile.gateway_deployment_profile || "gateway pendiente";
+  realRuntimeProfileStatus.textContent = `${formatToken(launchedProfile)} · ${formatToken(gatewayProfile)}`;
+  realRuntimeProfileStatus.dataset.tone = runtimeProfile.matches_configured_phase ? "ok" : "warn";
   realPhaseStatus.textContent = configured.label
-    ? `${configured.label} · ${configured.configured ? "configurada" : "sin configurar"}`
-    : "Sin fase configurada";
-  realPhaseStatus.dataset.tone = configured.configured ? "warn" : "idle";
+    ? `${configured.label} · ${configured.configured && runtimeProfile.matches_configured_phase ? "verificada" : "sin verificar"}`
+    : "Sin fase verificada";
+  realPhaseStatus.dataset.tone = configured.configured && runtimeProfile.matches_configured_phase ? "ok" : "warn";
   realMotionPermission.textContent = motionPermitted ? "PERMITIDO POR GATES" : "BLOQUEADO: sin confirmacion ROS";
   realMotionPermission.dataset.tone = motionPermitted ? "ok" : "danger";
   realTelemetryStatus.textContent = telemetry.status === "not_exposed"
@@ -2337,6 +2442,91 @@ function renderRealOperationalTruth(truth) {
       : "No hay un permiso de movimiento confirmado por ROS.";
     realBlockingGates.appendChild(entry);
   }
+}
+
+function syncRealControlsFromState(state) {
+  const configuredInterface = String(
+    state?.interface
+    || state?.runtime_config?.go2_interface
+    || "",
+  ).trim();
+  if (go2Interface && !go2InterfaceTouched && configuredInterface) {
+    go2Interface.value = configuredInterface;
+    go2Interface.setAttribute("aria-invalid", "false");
+  }
+
+  const observedProfile = String(
+    state?.real_operational_truth?.runtime_profile?.gateway_deployment_profile
+    || state?.launched_profile
+    || "",
+  );
+  if (
+    realModeSelect
+    && !realModeSelectTouched
+    && observedProfile.startsWith("HARDWARE")
+    && Array.from(realModeSelect.options).some((option) => option.value === observedProfile)
+  ) {
+    setSelectValue(realModeSelect, observedProfile);
+  }
+}
+
+function renderRealStartStatus(state) {
+  if (!realStartStatus) {
+    return;
+  }
+  const mode = String(state?.mode || "IDLE");
+  const operation = String(state?.operation || "idle");
+  const status = String(state?.status || "ready");
+  const gatewayAvailable = state?.gateway?.available === true;
+  const runtimeProfile = state?.real_operational_truth?.runtime_profile || {};
+  const launchedProfile = String(runtimeProfile.launched_profile || state?.launched_profile || "IDLE");
+  const gatewayProfile = String(runtimeProfile.gateway_deployment_profile || "");
+  const interfaceName = String(state?.interface || state?.runtime_config?.go2_interface || "").trim();
+
+  if (mode.startsWith("HARDWARE") && operation === "starting") {
+    setStatusState(
+      realStartStatus,
+      `Arrancando ${formatToken(launchedProfile)}${interfaceName ? ` por ${interfaceName}` : ""}...`,
+      "loading",
+    );
+    return;
+  }
+  if (mode.startsWith("HARDWARE") && (status === "error" || status === "blocked" || operation === "error")) {
+    setStatusState(
+      realStartStatus,
+      `El runtime Go2 no esta listo: ${state?.last_error || "revisa el ultimo evento de arranque."}`,
+      "error",
+    );
+    return;
+  }
+  if (mode.startsWith("HARDWARE") && operation === "running") {
+    if (gatewayAvailable && gatewayProfile === launchedProfile) {
+      const readOnly = launchedProfile === "HARDWARE_SAFE_LAB";
+      setStatusState(
+        realStartStatus,
+        `${formatToken(launchedProfile)} listo${interfaceName ? ` por ${interfaceName}` : ""}. ${readOnly ? "Solo lectura; movimiento bloqueado." : "Perfil vivo pendiente de todos los gates ROS."}`,
+        "success",
+      );
+    } else {
+      setStatusState(
+        realStartStatus,
+        `Proceso Go2 activo, pero el gateway aun no confirma ${formatToken(launchedProfile)}.`,
+        "attention",
+      );
+    }
+    return;
+  }
+  if (mode === "IDLE" && state?.last_error) {
+    setStatusState(realStartStatus, `Ultimo arranque: ${state.last_error}`, "error");
+    return;
+  }
+  setStatusState(
+    realStartStatus,
+    interfaceName
+      ? `Interfaz ${interfaceName} preparada. Falta iniciar y confirmar solo lectura.`
+      : "Indica la interfaz Ethernet y confirma el arranque de solo lectura.",
+    interfaceName ? "attention" : "",
+  );
 }
 
 function selectRecorderMimeType() {
@@ -3709,6 +3899,8 @@ function renderState(state) {
     state.gateway?.body?.perception_health,
     state.gateway?.body || {},
   );
+  syncRealControlsFromState(state);
+  renderRealStartStatus(state);
   renderRuntimeAction(state.runtime_action?.state || {}, {
     available: state.runtime_action?.available === true,
   });
@@ -3858,6 +4050,9 @@ function renderRuntimeConfig(config) {
   setSelectValue(configDefaultScenario, config.default_scenario || "lab_discovery");
   setSelectValue(configDefaultBackend, config.default_backend || "whisper");
   configGo2Interface.value = config.go2_interface || "";
+  if (go2Interface && !go2InterfaceTouched && !go2Interface.value.trim()) {
+    go2Interface.value = config.go2_interface || "";
+  }
   runtimeConfigOutput.textContent = formatJson(config);
 }
 
@@ -3968,8 +4163,8 @@ async function startRealSafe() {
       }),
     });
     renderCommandResult(result);
+    setStatusState(realStartStatus, "Solicitud aceptada. Verificando proceso, gateway y perfil...", "loading");
     await refreshState();
-    setStatusState(realStartStatus, "Arranque Go2 seguro solicitado. Esperando telemetria y gates.", "success");
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
     setStatusState(realStartStatus, `No se pudo iniciar el modo seguro: ${error.message}`, "error");
@@ -4075,7 +4270,7 @@ async function configureRealMode() {
   if (armRealModeButton.disabled) {
     return;
   }
-  setClientBusy(true, "Configurando fase real...");
+  setClientBusy(true, "Verificando el perfil real activo...");
   try {
     const result = await api("/api/control/real-mode", {
       method: "POST",
@@ -5998,7 +6193,15 @@ saveRuntimeConfigButton.addEventListener("click", saveRuntimeConfig);
 scenarioSelect?.addEventListener("change", () => {
   scenarioSelectTouched = true;
 });
-realModeSelect?.addEventListener("change", () => renderUiLocks(currentState));
+go2Interface?.addEventListener("input", () => {
+  go2InterfaceTouched = true;
+  renderUiLocks(currentState);
+});
+realReadonlyCheck?.addEventListener("change", () => renderUiLocks(currentState));
+realModeSelect?.addEventListener("change", () => {
+  realModeSelectTouched = true;
+  renderUiLocks(currentState);
+});
 armRealModeButton.addEventListener("click", configureRealMode);
 acceptRealScanButton?.addEventListener("click", acceptRealScan);
 repeatRealScanButton?.addEventListener("click", repeatRealScan);

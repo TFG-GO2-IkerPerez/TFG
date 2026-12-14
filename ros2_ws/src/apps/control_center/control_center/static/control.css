@@ -2810,6 +2810,26 @@ h4,
   text-align: left;
 }
 
+.microphone-zone .record-availability-status {
+  width: 100%;
+  margin: 0;
+  color: var(--muted-2);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.microphone-zone .record-availability-status[data-state="ready"] {
+  color: var(--ok);
+}
+
+.microphone-zone .record-availability-status[data-state="transitioning"],
+.microphone-zone .record-availability-status[data-state="gateway_unavailable"],
+.microphone-zone .record-availability-status[data-state="control_center_offline"] {
+  color: var(--warn);
+}
+
 .record-orb {
   min-height: 104px;
   border-radius: 6px;
@@ -3908,19 +3928,23 @@ details > summary:focus-visible {
   }
 
   .microphone-zone #recording-status {
+    order: 3;
+  }
+
+  .microphone-zone #record-availability-status {
     order: 2;
   }
 
   .microphone-zone .microphone-select-label {
-    order: 3;
-  }
-
-  .microphone-zone #microphone-status {
     order: 4;
   }
 
-  .microphone-zone .check-line {
+  .microphone-zone #microphone-status {
     order: 5;
+  }
+
+  .microphone-zone .check-line {
+    order: 6;
   }
 
   .advanced-details > :not(summary) {

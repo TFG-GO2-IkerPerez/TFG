@@ -199,10 +199,11 @@
                 </select>
               </label>
               <p id="microphone-status" class="microphone-status" role="status">Comprobando dispositivos de entrada.</p>
-              <button id="record-button" class="record-orb" type="button" aria-label="Mantener pulsado para hablar" aria-describedby="recording-status" aria-keyshortcuts="Space Enter">
+              <button id="record-button" class="record-orb" type="button" aria-label="Mantener pulsado para hablar" aria-describedby="record-availability-status recording-status" aria-keyshortcuts="Space Enter">
                 <span class="record-icon"></span>
                 <strong id="record-label">Mantener para hablar</strong>
               </button>
+              <p id="record-availability-status" class="record-availability-status" role="status" aria-live="polite">Comprobando disponibilidad de voz.</p>
               <p id="recording-status" role="status" aria-live="polite">Mantén pulsado el botón o Espacio/Enter; al soltar se procesa la orden.</p>
               <label class="check-line">
                 <input id="assistant-speech-check" type="checkbox" checked>
@@ -698,7 +699,7 @@
             </dl>
           </div>
           <p id="real-scan-reason" class="panel-note">
-            Las acciones sobre objetos permanecen bloqueadas hasta tener YOLO26,
+            Las acciones sobre objetos permanecen bloqueadas hasta tener percepcion YOLO,
             localizacion 3D, health READY, cobertura completa y revision presencial.
           </p>
           <details class="json-details">
@@ -712,10 +713,10 @@
           <div class="panel-heading">
             <div>
               <span class="stage-label">Etapa 3</span>
-              <h3>Fase real habilitada</h3>
-              <span>La simulacion nunca se mezcla con el robot real. Las fases con movimiento exigen confirmacion tecnica.</span>
+              <h3>Verificar fase real activa</h3>
+              <span>Este control no cambia procesos ni habilita movimiento: solo acepta el perfil que el runtime vivo ya declara.</span>
             </div>
-            <button id="arm-real-mode-button" class="button primary" type="button">Aplicar fase</button>
+            <button id="arm-real-mode-button" class="button primary" type="button">Verificar fase activa</button>
           </div>
           <div class="form-grid">
             <label>
@@ -751,11 +752,12 @@
             <div>
               <span class="stage-label">Etapa 4</span>
               <h3 id="real-operational-title">Estado operacional real</h3>
-              <span>Configurar una fase prepara el perfil; no concede movimiento.</span>
+              <span>El perfil lanzado, el gateway y los gates ROS deben coincidir. La seleccion visual nunca concede movimiento.</span>
             </div>
           </div>
           <div class="real-operational-grid">
-            <article><span>Fase configurada</span><strong id="real-phase-status">Sin datos</strong></article>
+            <article><span>Perfil lanzado</span><strong id="real-runtime-profile-status">Sin datos</strong></article>
+            <article><span>Fase verificada</span><strong id="real-phase-status">Sin datos</strong></article>
             <article><span>Movimiento</span><strong id="real-motion-permission">BLOQUEADO</strong></article>
             <article><span>Telemetria gates</span><strong id="real-telemetry-status">Sin confirmar</strong></article>
             <article><span>Bridge SDK2</span><strong id="real-bridge-status">Sin confirmar</strong></article>

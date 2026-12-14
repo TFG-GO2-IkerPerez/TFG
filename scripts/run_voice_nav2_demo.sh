@@ -33,12 +33,28 @@ yolo_observer_mode="${TFG_SIM_YOLO_OBSERVER:-auto}"
 yolo_observer_config="${TFG_SIM_YOLO_CONFIG:-$repo_root/config/perception/yolo26_sim_observer.yaml}"
 yolo_observer_contract="${TFG_SIM_YOLO_CONTRACT:-$repo_root/config/perception/yolo26_sim_observer_contract.json}"
 yolo_observer_venv="${TFG_YOLO26_VENV:-$repo_root/.deps/perception-venv}"
-yolo_observer_weights="${TFG_YOLO26_WEIGHTS:-$repo_root/.deps/perception/yolo26n.pt}"
+yolo_observer_prompted_weights="$repo_root/.deps/perception/yoloe-26s-seg-lab-prompts.pt"
+yolo_observer_baseline_weights="$repo_root/.deps/perception/yolo26n.pt"
+if [[ -n "${TFG_YOLO26_WEIGHTS:-}" ]]; then
+  yolo_observer_weights="$TFG_YOLO26_WEIGHTS"
+elif [[ -s "$yolo_observer_prompted_weights" ]]; then
+  yolo_observer_weights="$yolo_observer_prompted_weights"
+else
+  yolo_observer_weights="$yolo_observer_baseline_weights"
+fi
+if [[ -n "${TFG_SIM_YOLO_MODEL:-}" ]]; then
+  yolo_observer_model="$TFG_SIM_YOLO_MODEL"
+elif [[ "$yolo_observer_weights" == "$yolo_observer_prompted_weights" ]]; then
+  yolo_observer_model="yoloe26s_lab"
+else
+  yolo_observer_model="yolo26n"
+fi
 yolo_observer_device="${TFG_SIM_YOLO_DEVICE:-auto}"
 yolo_observer_image_topic="/tfg/sim/orbital/image_raw"
 yolo_observer_camera_info_topic="/tfg/sim/orbital/camera_info"
 yolo_observer_inventory_topic="/tfg/perception/yolo_inference/detections"
 yolo_observer_health_topic="/tfg/perception/yolo_inference/health"
+yolo_observer_annotated_topic="/tfg/perception/yolo_inference/annotated"
 yolo_observer_enabled="no"
 yolo_observer_site_dir=""
 yolo_observer_pid=""
@@ -737,10 +753,13 @@ write_yolo_observer_evidence() {
     "$catalog_capture" \
     "$yolo_observer_contract" \
     "$scenario" \
-    "$yolo_observer_device" <<'PY'
+    "$yolo_observer_device" \
+    "$yolo_observer_model" \
+    "$yolo_observer_weights" <<'PY'
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import sys
@@ -756,6 +775,8 @@ from typing import Any
     contract_raw,
     scenario,
     device,
+    model,
+    weights_raw,
 ) = sys.argv[1:]
 
 
@@ -777,11 +798,17 @@ def load_ros_string(path_raw: str) -> dict[str, Any]:
 
 
 output = Path(output_raw)
+weights = Path(weights_raw).expanduser().resolve()
 inventory = load_ros_string(inventory_raw)
 health = load_ros_string(health_raw)
 catalog = load_ros_string(catalog_raw)
 contract = json.loads(Path(contract_raw).read_text(encoding="utf-8"))
 signals = health.get("signals") if isinstance(health.get("signals"), dict) else {}
+visualization = (
+    health.get("visualization")
+    if isinstance(health.get("visualization"), dict)
+    else {}
+)
 yolo_detections = (
     inventory.get("detections") if isinstance(inventory.get("detections"), list) else []
 )
@@ -823,6 +850,13 @@ checks = {
     "no_spatial_fields": not spatial_leaks,
     "catalog_is_authoritative": catalog.get("source")
     == "simulated_orbital_camera_ground_truth",
+    "backend_matches_selected_profile": health.get("backend") == model,
+    "annotated_stream_declared": (
+        visualization.get("annotated_enabled") is True
+        and visualization.get("annotated_topic")
+        == contract["outputs"]["annotated_image_topic"]
+        and visualization.get("last_error") is None
+    ),
 }
 failures = sorted(name for name, passed in checks.items() if not passed)
 payload = {
@@ -837,6 +871,9 @@ payload = {
     "runtime": {
         "backend": health.get("backend"),
         "device": device,
+        "model_profile": model,
+        "weights": str(weights),
+        "weights_sha256": hashlib.sha256(weights.read_bytes()).hexdigest(),
         "model_loaded": signals.get("model_loaded"),
         "detector_alive": signals.get("detector_alive"),
         "frames_received_minimum": frames_minimum,
@@ -915,6 +952,7 @@ start_yolo_observer() {
       config:="$yolo_observer_config" \
       deployment_profile:=SIMULATION \
       backend:=yolo26 \
+      model:="$yolo_observer_model" \
       weights_path:="$yolo_observer_weights" \
       device:="$yolo_observer_device" \
       image_topic:="$yolo_observer_image_topic" \
@@ -929,11 +967,14 @@ start_yolo_observer() {
       lidar_calibration_validated:=false \
       node_name:=yolo_inference \
       inventory_output_topic:="$yolo_observer_inventory_topic" \
-      health_output_topic:="$yolo_observer_health_topic"
+      health_output_topic:="$yolo_observer_health_topic" \
+      annotated_output_topic:="$yolo_observer_annotated_topic" \
+      annotated_enabled:=true
   yolo_observer_pid="$last_started_pid"
 
   if ! wait_for_topic_publisher "$yolo_observer_inventory_topic" 90 || \
     ! wait_for_topic_publisher "$yolo_observer_health_topic" 90 || \
+    ! wait_for_topic_publisher "$yolo_observer_annotated_topic" 90 || \
     ! wait_for_yolo_inference_health "$health_capture" 90; then
     tail -80 "$log_dir/yolo_inference.log" >&2 || true
     handle_yolo_observer_failure "model_or_real_frame_inference_not_ready"
@@ -952,6 +993,7 @@ start_yolo_observer() {
   yolo_observer_status="ready_2d"
   yolo_observer_reason=""
   echo "[PASS] YOLO real procesa $yolo_observer_image_topic como observador 2D."
+  echo "[PASS] Imagen anotada: $yolo_observer_annotated_topic"
   echo "[PASS] Evidencia: $log_dir/yolo_inference_readiness.json"
   echo "[PASS] Geometria/IDs: simulated_orbital_camera_ground_truth (sin cambios)."
 }
@@ -1281,6 +1323,7 @@ start_yolo_observer
   printf 'export TFG_SIM_YOLO_OBSERVER_REASON=%q\n' "$yolo_observer_reason"
   printf 'export TFG_SIM_YOLO_INVENTORY_TOPIC=%q\n' "$yolo_observer_inventory_topic"
   printf 'export TFG_SIM_YOLO_HEALTH_TOPIC=%q\n' "$yolo_observer_health_topic"
+  printf 'export TFG_SIM_YOLO_ANNOTATED_TOPIC=%q\n' "$yolo_observer_annotated_topic"
   printf 'export TFG_SIM_GEOMETRY_AUTHORITY=%q\n' "simulated_orbital_camera_ground_truth"
 } >>"$runtime_env"
 

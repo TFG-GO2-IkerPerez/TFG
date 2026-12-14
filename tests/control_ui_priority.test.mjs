@@ -124,6 +124,67 @@ test("the public console keeps controls primary and diagnostics on demand", () =
   assert.doesNotMatch(opsDetailsOpening, /\bopen\b/);
 });
 
+test("the microphone explains gateway and transition locks without enabling HRI", () => {
+  assert.match(
+    html,
+    /id="record-button"[^>]*aria-describedby="record-availability-status recording-status"/,
+  );
+  assert.match(
+    html,
+    /id="record-availability-status"[^>]*role="status"[^>]*aria-live="polite"/,
+  );
+
+  const availabilityStart = js.indexOf("function microphoneAvailability");
+  const availabilityEnd = js.indexOf("\nfunction renderUiLocks", availabilityStart);
+  assert.ok(availabilityStart >= 0 && availabilityEnd > availabilityStart);
+  const availabilitySource = js.slice(availabilityStart, availabilityEnd);
+  const microphoneAvailability = Function(
+    `"use strict"; ${availabilitySource}; return microphoneAvailability;`,
+  )();
+  const context = { online: true, clientBusy: false, hriBusy: false };
+
+  const gatewayUnavailable = microphoneAvailability({
+    gateway: { available: false },
+    ui_locks: { can_use_hri: true, transitioning: false },
+  }, context);
+  assert.deepEqual(gatewayUnavailable, {
+    available: false,
+    code: "gateway_unavailable",
+    message: "Voz no disponible: el gateway HRI esta parado.",
+  });
+
+  const transitioning = microphoneAvailability({
+    gateway: { available: true },
+    ui_locks: {
+      can_use_hri: true,
+      transitioning: true,
+      message: "Preparando runtime.",
+    },
+  }, context);
+  assert.deepEqual(transitioning, {
+    available: false,
+    code: "transitioning",
+    message: "Voz pausada durante la transicion: Preparando runtime.",
+  });
+
+  const ready = microphoneAvailability({
+    gateway: { available: true },
+    ui_locks: { can_use_hri: true, transitioning: false },
+  }, context);
+  assert.deepEqual(ready, {
+    available: true,
+    code: "ready",
+    message: "Voz disponible.",
+  });
+
+  const renderLocksStart = js.indexOf("function renderUiLocks");
+  const renderLocksEnd = js.indexOf("\nfunction ", renderLocksStart + 1);
+  const renderLocksSource = js.slice(renderLocksStart, renderLocksEnd);
+  assert.match(renderLocksSource, /const canUseHri = microphone\.available/);
+  assert.match(renderLocksSource, /lockButton\(recordButton, !canUseHri, microphone\.message\)/);
+  assert.match(renderLocksSource, /recordAvailabilityStatus\.dataset\.state = microphone\.code/);
+});
+
 test("simulation starts with automatic HRI execution instead of a manual confirm CTA", () => {
   assert.match(html, /id="execute-candidate-button"[^>]*hidden/);
   assert.match(html, />Enviar<\/button>/);

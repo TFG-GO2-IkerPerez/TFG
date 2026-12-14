@@ -180,9 +180,14 @@ assert d["rmw_implementation"] == "rmw_cyclonedds_cpp"
 PY
 log "Configuracion runtime OK"
 
-post_json "real-mode" '{"mode":"HARDWARE_SAFE_LAB"}' "$log_dir/real_safe.json"
-safe_mode="$(json_get 'd.get("mode")' <"$log_dir/real_safe.json")"
-[[ "$safe_mode" == "HARDWARE_SAFE_LAB" ]] || fail "Modo seguro inesperado: $safe_mode"
+safe_status="$(curl -s -o "$log_dir/real_safe_rejected.json" -w '%{http_code}' \
+  -X POST -H 'Content-Type: application/json' \
+  -d '{"mode":"HARDWARE_SAFE_LAB"}' "$api_base/real-mode")"
+[[ "$safe_status" == "409" ]] || \
+  fail "Verificar modo seguro sin runtime debia rechazar 409 y devolvio $safe_status"
+grep -Eiq 'no cambia el proceso activo|launcher presencial|centro lanzo' \
+  "$log_dir/real_safe_rejected.json" || \
+  fail "El rechazo seguro sin runtime no explica que el selector no lanza procesos."
 
 micro_status="$(curl -s -o "$log_dir/real_micro_rejected.json" -w '%{http_code}' \
   -X POST -H 'Content-Type: application/json' \
@@ -194,9 +199,10 @@ micro_armed_status="$(curl -s -o "$log_dir/real_micro_armed.json" -w '%{http_cod
   -d '{"mode":"HARDWARE_MICRO_LAB","confirm_physical_presence":true}' "$api_base/real-mode")"
 [[ "$micro_armed_status" == "409" ]] || \
   fail "Micro sin gates v2 debia permanecer bloqueado y devolvio $micro_armed_status"
-grep -Eiq 'release evidence|aprobacion|bloqueado' "$log_dir/real_micro_armed.json" || \
+grep -Eiq 'no cambia el proceso activo|launcher presencial|bloqueado' \
+  "$log_dir/real_micro_armed.json" || \
   fail "El rechazo del micro no explica el bloqueo fail-closed."
-log "Modos reales: perfil seguro aceptado y micro bloqueado por gates OK"
+log "Modos reales: selector sin runtime bloqueado fail-closed OK"
 
 post_json "evidence/export" '{"tests":[],"include_diagnostics":true}' "$log_dir/evidence.json"
 python3 - "$log_dir/evidence.json" <<'PY'

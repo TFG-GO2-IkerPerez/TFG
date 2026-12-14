@@ -179,7 +179,72 @@ def write_complete_hri_release(
     return path, payload
 
 
-def allow_real_motion_configuration(supervisor: ControlCenterSupervisor) -> None:
+def configure_live_real_runtime(
+    supervisor: ControlCenterSupervisor,
+    mode: str,
+) -> None:
+    policy = supervisor_module.REAL_MODE_POLICIES[mode]
+    permission_key = (
+        "navigation_allowed"
+        if policy["movement"] in {"mapped", "full"}
+        else "movement_allowed"
+    )
+    supervisor._set_state(
+        mode=mode,
+        operation="running",
+        status="ready",
+        launched_profile=mode,
+        real_mode_configured=False,
+        real_mode_policy=policy,
+    )
+
+    def fetch_gateway(path: str, timeout: float = 1.0) -> dict[str, Any]:
+        del timeout
+        if path == "/api/runtime-contract":
+            return {
+                "available": True,
+                "data": {
+                    "target_mode": "HARDWARE",
+                    "deployment_profile": mode,
+                },
+            }
+        if path == "/api/runtime/go2-bridge":
+            return {
+                "available": True,
+                "data": {
+                    "available": True,
+                    "fresh": True,
+                    "state": {"backend": "sdk2", "armed": True},
+                },
+            }
+        if path == "/api/runtime/motion-safety":
+            return {
+                "available": True,
+                "data": {
+                    "available": True,
+                    "fresh": True,
+                    "state": {
+                        "target_mode": mode,
+                        permission_key: True,
+                        "blocking_reasons": [],
+                        "navigation_blocking_reasons": [],
+                    },
+                },
+            }
+        raise AssertionError(f"unexpected gateway path: {path}")
+
+    supervisor._fetch_gateway_json = fetch_gateway
+    supervisor.gateway_runtime_action_state = lambda: {
+        "available": True,
+        "state": {"phase": "idle", "action": "none"},
+    }
+
+
+def allow_real_motion_configuration(
+    supervisor: ControlCenterSupervisor,
+    mode: str = "HARDWARE_MICRO_LAB",
+) -> None:
+    configure_live_real_runtime(supervisor, mode)
     supervisor.hri_offline_release_snapshot = lambda: {
         "eligible": True,
         "status": "PASS",
@@ -1093,7 +1158,6 @@ def test_rosbag_rejects_transition_state(tmp_path: Path) -> None:
 
 def test_real_mode_requires_presence_for_micro_movements(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
-    supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
     allow_real_motion_configuration(supervisor)
 
     with pytest.raises(RuntimeError, match="confirmacion presencial"):
@@ -1104,15 +1168,14 @@ def test_real_mode_requires_presence_for_micro_movements(tmp_path: Path) -> None
     )
 
     assert state["mode"] == "HARDWARE_MICRO_LAB"
-    assert state["status"] == "configured"
+    assert state["status"] == "ready"
     assert state["real_mode_configured"] is True
     assert state["real_mode_armed"] is False
 
 
 def test_real_mapped_mode_requires_validated_map(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
-    supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
-    allow_real_motion_configuration(supervisor)
+    allow_real_motion_configuration(supervisor, "HARDWARE_MAPPED_LAB")
 
     with pytest.raises(RuntimeError, match="mapa real validado"):
         supervisor.configure_real_mode(
@@ -1130,8 +1193,7 @@ def test_real_mapped_mode_requires_validated_map(tmp_path: Path) -> None:
 
 def test_real_full_mode_preserves_all_physical_gates(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
-    supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
-    allow_real_motion_configuration(supervisor)
+    allow_real_motion_configuration(supervisor, "HARDWARE_FULL_LAB")
 
     with pytest.raises(RuntimeError, match="confirmacion presencial"):
         supervisor.configure_real_mode("HARDWARE_FULL_LAB")
@@ -1159,7 +1221,7 @@ def test_real_full_mode_preserves_all_physical_gates(tmp_path: Path) -> None:
 
 def test_real_movement_mode_requires_release_evidence_v2(tmp_path: Path) -> None:
     supervisor = build_supervisor(tmp_path)
-    supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
+    configure_live_real_runtime(supervisor, "HARDWARE_MICRO_LAB")
 
     with pytest.raises(RuntimeError, match="release evidence HRI v2"):
         supervisor.configure_real_mode(
@@ -1172,7 +1234,7 @@ def test_real_movement_mode_requires_private_command_set_approval(
     tmp_path: Path,
 ) -> None:
     supervisor = build_supervisor(tmp_path)
-    supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
+    configure_live_real_runtime(supervisor, "HARDWARE_MICRO_LAB")
     supervisor.hri_offline_release_snapshot = lambda: {
         "eligible": True,
         "status": "PASS",
@@ -1183,6 +1245,41 @@ def test_real_movement_mode_requires_private_command_set_approval(
             "HARDWARE_MICRO_LAB",
             confirm_physical_presence=True,
         )
+
+
+def test_real_mode_verification_requires_the_profile_actually_launched(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    configure_live_real_runtime(supervisor, "HARDWARE_SAFE_LAB")
+    supervisor.hri_offline_release_snapshot = lambda: {"eligible": True}
+    supervisor.go2_command_set_snapshot = lambda mode=None: {
+        "verified_on_robot": True,
+        "approval": {"valid": True, "mode": mode},
+    }
+
+    with pytest.raises(RuntimeError, match="seleccion de fase no cambia"):
+        supervisor.configure_real_mode(
+            "HARDWARE_MICRO_LAB",
+            confirm_physical_presence=True,
+        )
+
+    state = supervisor._read_state()
+    assert state["mode"] == "HARDWARE_SAFE_LAB"
+    assert state["launched_profile"] == "HARDWARE_SAFE_LAB"
+
+
+def test_real_safe_mode_can_only_be_verified_against_live_gateway_profile(
+    tmp_path: Path,
+) -> None:
+    supervisor = build_supervisor(tmp_path)
+    configure_live_real_runtime(supervisor, "HARDWARE_SAFE_LAB")
+
+    state = supervisor.configure_real_mode("HARDWARE_SAFE_LAB")
+
+    assert state["mode"] == "HARDWARE_SAFE_LAB"
+    assert state["status"] == "ready"
+    assert state["real_mode_configured"] is True
 
 
 def test_stale_running_state_is_reconciled_when_no_processes_exist(
@@ -1482,8 +1579,16 @@ def test_real_operational_truth_opens_only_with_fresh_live_gates_and_vendor_ids(
         {
             **supervisor._default_state(),
             "mode": "HARDWARE_MICRO_LAB",
+            "launched_profile": "HARDWARE_MICRO_LAB",
             "real_mode_configured": True,
             "real_mode_policy": {"label": "Go2 micro", "movement": "micro"},
+            "gateway_runtime_contract": {
+                "available": True,
+                "data": {
+                    "target_mode": "HARDWARE",
+                    "deployment_profile": "HARDWARE_MICRO_LAB",
+                },
+            },
             "runtime_action": {
                 "available": True,
                 "state": {"phase": "idle", "action": "none"},
@@ -1532,6 +1637,7 @@ def test_real_operational_truth_opens_only_with_fresh_live_gates_and_vendor_ids(
     assert truth["motion_permission"] == "allowed"
     assert truth["blocking_gates"] == []
     assert truth["telemetry"]["motion_gate_available"] is True
+    assert truth["runtime_profile"]["matches_configured_phase"] is True
 
 
 def test_process_snapshot_hides_dead_pid_file_entries(
