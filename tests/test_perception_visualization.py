@@ -4,8 +4,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pytest
-from perception_bridge.contracts import BoundingBox2D, Detection2D
-from perception_bridge.visualization import (
+
+pytest.importorskip("cv2")
+
+from perception_bridge.contracts import BoundingBox2D, Detection2D  # noqa: E402
+from perception_bridge.visualization import (  # noqa: E402
     annotate_detections_bgr,
     bgr_to_ros_image,
     detection_label,

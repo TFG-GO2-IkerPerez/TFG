@@ -10,12 +10,13 @@ import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
-import cv2
 import numpy as np
 import pytest
 
-import capture_ros_image_evidence as capture_tool
-from capture_ros_image_evidence import (
+cv2 = pytest.importorskip("cv2")
+
+import capture_ros_image_evidence as capture_tool  # noqa: E402
+from capture_ros_image_evidence import (  # noqa: E402
     DIAGNOSTIC_PURPOSE,
     EVIDENCE_SCHEMA,
     CaptureError,

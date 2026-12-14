@@ -676,7 +676,9 @@ def test_gazebo_object_update_uses_sdf_base_relative_offset(
             self.requests.append(request)
             return PendingCall()
 
-    monkeypatch.setattr(sim_adapter, "SetEntityState", FakeSetEntityState)
+    monkeypatch.setattr(
+        sim_adapter, "SetEntityState", FakeSetEntityState, raising=False
+    )
     subject = sim_adapter.TurtleBotHriAdapter.__new__(sim_adapter.TurtleBotHriAdapter)
     subject.gazebo_state_client = GazeboClient()
     subject.gazebo_entity_updates = {}
@@ -888,7 +890,7 @@ def test_nav_dispatch_exception_cleans_every_workflow_flag(monkeypatch) -> None:
         def send_goal_async(_goal):  # noqa: ANN001, ANN205
             raise RuntimeError("planner transport failed")
 
-    monkeypatch.setattr(sim_adapter, "PoseStamped", FakePoseStamped)
+    monkeypatch.setattr(sim_adapter, "PoseStamped", FakePoseStamped, raising=False)
     monkeypatch.setattr(
         sim_adapter,
         "NavigateToPose",
@@ -1077,7 +1079,9 @@ def test_gazebo_set_success_needs_matching_readback_before_confirmation(
             state=SimpleNamespace(pose=SimpleNamespace(position=point)),
         )
 
-    monkeypatch.setattr(sim_adapter, "GetEntityState", FakeGetEntityState)
+    monkeypatch.setattr(
+        sim_adapter, "GetEntityState", FakeGetEntityState, raising=False
+    )
     subject, _runtime, _phases, _completed = _physical_interaction_subject(
         object_key="ball_orange",
         object_class="ball",

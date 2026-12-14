@@ -5,6 +5,8 @@ import importlib.util
 from pathlib import Path
 import sys
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -62,6 +64,7 @@ def test_obs_layouts_cover_recording_canvas() -> None:
 
 
 def test_dashboard_declares_read_only_authority_boundary() -> None:
+    pytest.importorskip("cv2")
     module = _load(
         "video_metrics_dashboard",
         ROOT / "tools" / "video_metrics_dashboard.py",

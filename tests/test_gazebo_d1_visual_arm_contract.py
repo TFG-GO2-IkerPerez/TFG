@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 import subprocess
 from xml.etree import ElementTree as ET
 
@@ -55,6 +56,8 @@ def _arm_model() -> ET.Element:
 
 
 def _expanded_urdf() -> ET.Element:
+    if shutil.which("xacro") is None:
+        pytest.skip("xacro (ROS 2) no disponible")
     result = subprocess.run(
         ["xacro", str(URDF_XACRO)],
         cwd=REPO_ROOT,

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 import subprocess
 from xml.etree import ElementTree as ET
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -124,6 +127,7 @@ def test_compose_propagates_the_selected_simulation_robot_profile() -> None:
     )
 
 
+@pytest.mark.skipif(shutil.which("xacro") is None, reason="xacro (ROS 2) no disponible")
 def test_go2_rviz_description_expands_to_a_valid_urdf() -> None:
     result = subprocess.run(
         ["xacro", str(URDF)],
