@@ -73,6 +73,9 @@ Usar estos como comandos estables:
   el robot.
 - `run_go2_lab_safe_voice.sh`: panel voz contra Go2 en modo read-only; exige
   interfaz real, informe `HARDWARE_SAFE_LAB`, confirmacion y telemetria fresca.
+- `run_orbital_aruco_base_pose.sh`: valida y, solo con una geometria privada
+  medida, publica un candidato read-only `map -> go2_orbital_base` y su health.
+  No abre SDK2, no publica control ni reemplaza `base_link` por defecto.
 - `probe_go2_observability.sh --require-telemetry`: comprueba muestras reales
   de estado/pose/IMU por ROS o estado por DDS; la camara sola no da readiness.
 - `run_go2_command_bridge.sh --preflight-only --sdk2 --armed`: backend del
@@ -136,6 +139,24 @@ preparan su perfil DDS de laboratorio y desactivan `ROS_LOCALHOST_ONLY`.
   acotado y recuperacion completa hasta `mock_runtime`, sin Gemini ni ROS.
 - `smoke_semantic_gemini_config.sh`: gate sin red del backend opcional Gemini; valida fallback sin `GEMINI_API_KEY` y request con JSON Schema usando clave falsa.
 - `smoke_perception_inventory.sh`: gate offline del inventario perceptivo; valida contratos y endpoints `/api/perception/inventory` + `/api/environment` con LiDAR/fusion como objetivo movible y vision 2D como solo observacion.
+- `validate_sim_yolo_observer.sh`: gate vivo, acotado y no actuante del
+  observador YOLO de simulacion. Reutiliza el dominio de la simulacion activa,
+  correlaciona RGB orbital e imagen anotada, exige una deteccion real y conserva
+  snapshot e informe bajo `var/voice_nav2_demo/latest/`. No crea publishers ni
+  convierte cajas 2D en posiciones.
+- `video_visualizers.sh`: sirve en loopback las camaras orbital, frontal y YOLO
+  junto con telemetria ROS/host de solo lectura. `start` levanta solo las
+  fuentes ligeras de OBS; `preview` abre visualizadores duplicados exclusivamente
+  para inspeccion, no para grabar.
+- `video_obs_prepare.sh`: crea copia de seguridad de OBS, inicia el perfil
+  persistente `TFG_Production` y reconstruye las 15 escenas de
+  `Plan_Maestro_TFG` sin reiniciar la simulacion. Configura 1440p60, NVENC CQP,
+  MKV y tres pistas de audio.
+- `video_obs_scene.sh`: selecciona por nombre una escena gestionada a traves del
+  WebSocket autenticado de OBS.
+- `video_preflight.sh`: gate previo a la produccion. Usa
+  `--require-obs-live` para exigir perfil, escenas, fuentes y audio; combina
+  `--require-live-yolo --require-obs-live` antes de la toma de percepcion.
 - `smoke_asr_readiness.sh`: gate offline del ASR; valida `/api/asr/status`, que `mock` esta listo y que `faster-whisper` no local queda bloqueado por defecto para evitar descargas/cache en runtime.
 - `prepare_faster_whisper_asr.sh`: prepara o audita un modelo local de
   `faster-whisper` antes de la demo. Por defecto es dry-run; solo descarga con
@@ -579,8 +600,12 @@ El Centro mantiene registro de procesos y herramientas nativas abiertas desde la
 web, las cierra al parar o cambiar de modo, reconcilia estados antiguos que
 hayan quedado en `var/control_center/state.json` y permite generar paquetes de
 evidencia con tests seleccionados mas diagnostico Git/Docker/ROS. Los modos
-reales avanzados se arman desde la UI con confirmaciones explicitas; el modo por
-defecto sigue siendo `HARDWARE_SAFE_LAB`.
+reales se muestran en la UI, pero el selector solo verifica el perfil que el
+proceso vivo y el gateway ya declaran: no cambia el launcher ni concede
+movimiento. El launcher canonico del Centro sigue siendo
+`HARDWARE_SAFE_LAB`, en solo lectura. Una fase actuante necesita primero un
+launcher presencial propiedad del supervisor y despues todos los gates y
+confirmaciones explicitas.
 
 Tras una actualizacion del driver NVIDIA, Ubuntu puede mantener cargado el
 modulo anterior hasta el siguiente reinicio. El Centro sigue disponible, pero
@@ -688,6 +713,16 @@ publica inventario 2D, pero nunca coordenadas ni goals:
   --camera-alias primary_orbital_camera \
   --depth-aligned-to-color true
 ```
+
+Con un manifiesto aceptado, `HARDWARE_SAFE_LAB` inicia antes de YOLO el
+publicador dedicado de TF `map -> camera` si
+`TFG_PRIMARY_CAMERA_CALIBRATION_TF_AUTOSTART=1` (valor por defecto). El
+proceso valida de nuevo hash y vigencia, se registra para cierre seguro y no
+abre ninguna ruta de control. Esto permite que el bridge publique una
+observacion localizada en `map`, pero no una meta de aproximacion hasta que
+exista una pose fresca e independiente `map -> base` del Go2. El procedimiento
+completo, los checks y los comandos estan en
+[16_GO2_orbital_3d_localization_closure.md](../docs/operations/16_GO2_orbital_3d_localization_closure.md).
 
 El LiDAR del Go2 conserva autoridad local de obstaculos y seguridad. Nunca se
 asocian sus muestras `LaserScan` con bbox de la camara orbital; el runner rechaza

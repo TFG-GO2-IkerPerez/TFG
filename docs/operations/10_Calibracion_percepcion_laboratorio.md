@@ -308,6 +308,24 @@ iguales.
    `TFG_PRIMARY_CAMERA_CALIBRATION_CAPTURED_AT`; cualquier dato ausente,
    caduco o cuyo hash no coincida bloquea el arranque.
 
+El ajuste rigido se prepara offline con el entrypoint versionado:
+
+```bash
+.venv/bin/python tools/prepare_orbital_map_calibration.py \
+  /ruta/privada/orbital-map-correspondences.json \
+  --output-manifest /ruta/privada/orbital-calibration.json \
+  --report /ruta/privada/orbital-calibration-report.json \
+  --dry-run
+```
+
+Consume correspondencias 3D camara-mapa, no escala la escena y rechaza
+reflexiones, nubes coplanares o mal condicionadas, outliers y errores superiores
+a los umbrales. La aceptacion exige seis puntos a alturas variadas y el SHA-256
+exacto de la entrada mediante `--accept --expect-input-sha256 HASH`. Incluso un
+manifiesto aceptado declara `movement_authority: none`: no publica TF ni
+desbloquea movimiento por si mismo. El procedimiento operativo completo esta en
+[`13_Go2_mini_demo_orbital_voice_runbook.md`](13_Go2_mini_demo_orbital_voice_runbook.md).
+
 **Gate 4:** intrinsecos validos, depth vigente y error dentro del umbral acordado.
 Si falla, no se publican poses navegables.
 
