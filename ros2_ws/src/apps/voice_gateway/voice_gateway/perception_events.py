@@ -424,9 +424,12 @@ def _motion_target_ready_for_mode(
     validated: bool,
     stale: bool,
     producer_ready: object,
+    robot_pose_ready: object,
     requires_real_perception_replacement: bool,
     target_mode: str | None,
 ) -> bool:
+    if robot_pose_ready is False:
+        return False
     if producer_ready is False and is_hardware_target_mode(target_mode):
         return False
     if is_hardware_target_mode(target_mode) and requires_real_perception_replacement:
@@ -445,6 +448,7 @@ def _spatial_validation_record(
     localized: bool,
     validated: bool,
     motion_target_ready: bool,
+    robot_pose_ready: object,
     requires_real_perception_replacement: bool,
     target_mode: str | None,
 ) -> dict[str, Any]:
@@ -471,6 +475,12 @@ def _spatial_validation_record(
     elif not validated:
         status = "not_validated"
         reason = "confianza insuficiente o validacion espacial fallida"
+    elif robot_pose_ready is False:
+        status = "robot_pose_unavailable"
+        reason = (
+            "objeto localizado en el mapa; falta una pose fresca del Go2 para "
+            "calcular una aproximacion"
+        )
     else:
         status = "validated"
         reason = "fuente espacial fiable y confianza suficiente"
@@ -479,6 +489,7 @@ def _spatial_validation_record(
         "modality": declared_modality or "none",
         "status": status,
         "motion_target_ready": motion_target_ready,
+        "robot_pose_ready": robot_pose_ready,
         "reason": reason,
     }
 
@@ -496,6 +507,12 @@ def normalize_detection(
     item_source = str(raw.get("source") or source)
     confidence = _clamp_confidence(raw.get("confidence", 0.0))
     ambiguous = bool(raw.get("ambiguous", False))
+    robot_pose_ready = raw.get("robot_pose_ready")
+    if not isinstance(robot_pose_ready, bool):
+        robot_pose_ready = None
+    approach_goal_ready = raw.get("approach_goal_ready")
+    if not isinstance(approach_goal_ready, bool):
+        approach_goal_ready = None
     x_m = _float_or_none(raw.get("x_m"))
     y_m = _float_or_none(raw.get("y_m"))
     simulation_catalog = _is_simulation_catalog_evidence(raw, item_source)
@@ -551,6 +568,7 @@ def normalize_detection(
         validated=validated,
         stale=stale,
         producer_ready=raw.get("motion_target_ready"),
+        robot_pose_ready=robot_pose_ready,
         requires_real_perception_replacement=item_requires_real_perception,
         target_mode=target_mode,
     )
@@ -565,12 +583,15 @@ def normalize_detection(
         "localized": localized,
         "validated": validated,
         "motion_target_ready": motion_target_ready,
+        "robot_pose_ready": robot_pose_ready,
+        "approach_goal_ready": approach_goal_ready,
         "requires_real_perception_replacement": item_requires_real_perception,
         "spatial_validation": _spatial_validation_record(
             source=item_source,
             localized=localized,
             validated=validated,
             motion_target_ready=motion_target_ready,
+            robot_pose_ready=robot_pose_ready,
             requires_real_perception_replacement=item_requires_real_perception,
             target_mode=target_mode,
         ),
@@ -740,6 +761,9 @@ def normalize_inventory(
             "motion_ready_count": sum(
                 1 for item in detections if bool(item.get("motion_target_ready"))
             ),
+            "robot_pose_ready_count": sum(
+                1 for item in detections if item.get("robot_pose_ready") is True
+            ),
             "localized_count": sum(
                 1 for item in detections if bool(item.get("localized"))
             ),
@@ -789,6 +813,7 @@ def hardware_inventory_motion_policy(
     ready_count = 0
     blocked_sources: set[str] = set()
     simulation_sources: set[str] = set()
+    robot_pose_unavailable: set[str] = set()
     for item in detections:
         item_source = str(item.get("source") or default_source)
         localized = bool(item.get("localized", False)) or _has_spatial_pose(item)
@@ -801,6 +826,7 @@ def hardware_inventory_motion_policy(
             validated=item.get("validated") is True,
             stale=stale,
             producer_ready=item.get("motion_target_ready"),
+            robot_pose_ready=item.get("robot_pose_ready"),
             requires_real_perception_replacement=bool(
                 item.get("requires_real_perception_replacement", False)
             ),
@@ -814,6 +840,8 @@ def hardware_inventory_motion_policy(
         normalized_source = _normalized_source(item_source)
         if normalized_source in SIMULATION_ONLY_SPATIAL_SOURCES:
             simulation_sources.add(normalized_source)
+        elif item.get("validated") is True and item.get("robot_pose_ready") is False:
+            robot_pose_unavailable.add(normalized_source or "unknown")
         elif normalized_source not in REAL_SPATIAL_VALIDATION_SOURCES:
             blocked_sources.add(normalized_source or "unknown")
 
@@ -824,6 +852,12 @@ def hardware_inventory_motion_policy(
         return 0, (
             f"La fuente espacial {sources} es solo de simulacion y no autoriza "
             "movimiento en hardware; usa depth/TF calibrado o lidar."
+        )
+    if robot_pose_unavailable:
+        sources = ", ".join(sorted(robot_pose_unavailable))
+        return 0, (
+            f"El inventario {sources} localiza objetos en map, pero falta una "
+            "pose fresca del Go2 para calcular una aproximacion segura."
         )
     if blocked_sources:
         sources = ", ".join(sorted(blocked_sources))

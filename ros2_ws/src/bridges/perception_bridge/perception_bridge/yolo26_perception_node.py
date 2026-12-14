@@ -43,8 +43,40 @@ from .orbital_calibration import (
 )
 from .readiness import PerceptionInputs
 from .tracking import LocalizedObjectRegistry
+from .visualization import annotate_detections_bgr, bgr_to_ros_image
 
 PERCEPTION_HEALTH_TOPIC = "/tfg/perception/health"
+PERCEPTION_ANNOTATED_IMAGE_TOPIC = "/tfg/perception/annotated"
+ORBITAL_BASE_POSE_HEALTH_SCHEMA = "tfg.perception.orbital_base_pose_health.v1"
+
+
+def orbital_base_pose_health_reason(
+    payload: object,
+    *,
+    expected_base_frame: str,
+    received_age_s: float | None,
+    max_age_s: float,
+) -> str | None:
+    """Return a fail-closed reason for an orbital base-pose health record."""
+
+    if not isinstance(payload, dict):
+        return "sin health de pose orbital"
+    if str(payload.get("schema") or "") != ORBITAL_BASE_POSE_HEALTH_SCHEMA:
+        return "health de pose orbital con esquema no reconocido"
+    if str(payload.get("candidate_base_frame") or "") != expected_base_frame:
+        return "health de pose orbital para otro frame de base"
+    if payload.get("motion_authority") != "none":
+        return "health de pose orbital con autoridad no permitida"
+    if payload.get("available") is not True or payload.get("fresh") is not True:
+        return "pose orbital no disponible o caducada"
+    if (
+        received_age_s is None
+        or not math.isfinite(received_age_s)
+        or received_age_s < 0.0
+        or received_age_s > max_age_s
+    ):
+        return "health de pose orbital no fresco"
+    return None
 
 
 def validate_camera_source_contract(
@@ -98,6 +130,8 @@ except Exception:  # pragma: no cover - sin ROS en Windows/test
     rclpy = None  # type: ignore[assignment]
     Node = object  # type: ignore[assignment,misc]
     CameraInfo = Image = LaserScan = String = Any  # type: ignore[assignment,misc]
+    # Preserve the same fail-closed branch in focused offline tests.
+    TransformException = RuntimeError
     _ROS_AVAILABLE = False
 
 
@@ -245,9 +279,30 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         self._declare_parameters()
         self.backend_name = str(self.get_parameter("backend").value).lower()
         self.profile = str(self.get_parameter("deployment_profile").value).upper()
+        self.annotated_enabled = bool(
+            self.get_parameter("visualization.annotated_enabled").value
+        )
         self.target_frame = str(self.get_parameter("frames.target").value)
         self.camera_frame_override = str(self.get_parameter("frames.camera").value)
         self.base_frame = str(self.get_parameter("frames.base").value)
+        self.robot_pose_health_topic = str(
+            self.get_parameter("robot_pose.health_topic").value
+        ).strip()
+        self.robot_pose_health_max_age_s = float(
+            self.get_parameter("robot_pose.max_health_age_s").value
+        )
+        self.robot_pose_health_required = bool(
+            self.get_parameter("robot_pose.require_health").value
+        ) or self.base_frame.strip().casefold().endswith("_orbital_base")
+        if self.robot_pose_health_required and not self.robot_pose_health_topic:
+            raise ValueError(
+                "frames.base orbital exige robot_pose.health_topic de la pose candidata"
+            )
+        if self.robot_pose_health_required and (
+            not math.isfinite(self.robot_pose_health_max_age_s)
+            or self.robot_pose_health_max_age_s <= 0.0
+        ):
+            raise ValueError("robot_pose.max_health_age_s debe ser positivo y finito")
         self.camera_source_mode = (
             str(self.get_parameter("camera.source_mode").value).strip().lower()
         )
@@ -356,6 +411,18 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             ),
             retention_s=float(self.get_parameter("tracking.retention_s").value),
             max_tracks=int(self.get_parameter("tracking.max_tracks").value),
+            min_consecutive_valid_observations=int(
+                self.get_parameter("tracking.min_consecutive_valid_observations").value
+            ),
+            min_observation_span_s=float(
+                self.get_parameter("tracking.min_observation_span_s").value
+            ),
+            max_position_spread_m=float(
+                self.get_parameter("tracking.max_position_spread_m").value
+            ),
+            min_track_confidence=float(
+                self.get_parameter("tracking.min_track_confidence").value
+            ),
         )
         self.latest_depth: Any | None = None
         self.latest_depth_time_s: float | None = None
@@ -373,8 +440,13 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         self.last_max_confidence = 0.0
         self.last_nearest_distance_m: float | None = None
         self.detector_alive = True
+        self.object_frame_tf_valid = False
+        self.robot_pose_tf_valid = False
         self.tf_valid = False
         self.last_error: str | None = None
+        self.last_visualization_error: str | None = None
+        self.robot_pose_health_payload: dict[str, object] | None = None
+        self.robot_pose_health_received_at_s: float | None = None
 
         self.tf_buffer = Buffer(cache_time=Duration(seconds=10.0))
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -383,6 +455,15 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         )
         self.health_publisher = self.create_publisher(
             String, PERCEPTION_HEALTH_TOPIC, inventory_qos()
+        )
+        self.annotated_publisher = (
+            self.create_publisher(
+                Image,
+                PERCEPTION_ANNOTATED_IMAGE_TOPIC,
+                qos_profile_sensor_data,
+            )
+            if self.annotated_enabled
+            else None
         )
         camera_qos = camera_input_qos(external_rgbd=self.external_rgbd_mode)
         self.image_subscription = self.create_subscription(
@@ -402,6 +483,16 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             str(self.get_parameter("topics.camera_info").value),
             self._on_camera_info,
             camera_qos,
+        )
+        self.robot_pose_health_subscription = (
+            self.create_subscription(
+                String,
+                self.robot_pose_health_topic,
+                self._on_robot_pose_health,
+                qos_profile_sensor_data,
+            )
+            if self.robot_pose_health_required
+            else None
         )
         self.scan_subscription = (
             self.create_subscription(
@@ -430,6 +521,9 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             "frames.lidar": "",
             "frames.target": "map",
             "frames.base": "base_link",
+            "robot_pose.health_topic": "",
+            "robot_pose.max_health_age_s": 1.0,
+            "robot_pose.require_health": False,
             "camera.source_mode": "external_rgbd_map",
             "camera.alias": "primary_orbital_camera",
             "camera.map_revision": "UNSET",
@@ -445,13 +539,19 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             "yolo26.model": "yolo26n",
             "yolo26.weights_path": "",
             "yolo26.device": "cpu",
+            "yolo26.imgsz": 640,
             "yolo26.confidence": 0.35,
             "yolo26.iou": 0.5,
             "yolo26.max_fps": 10.0,
             "yolo26.max_detections": 100,
+            "visualization.annotated_enabled": True,
             "tracking.merge_distance_m": 0.35,
             "tracking.retention_s": 300.0,
             "tracking.max_tracks": 128,
+            "tracking.min_consecutive_valid_observations": 1,
+            "tracking.min_observation_span_s": 0.0,
+            "tracking.max_position_spread_m": float("inf"),
+            "tracking.min_track_confidence": 0.5,
             "lidar.enabled": False,
             "lidar.calibration_validated": False,
             "lidar.camera_to_scan_yaw_deg": 0.0,
@@ -485,6 +585,7 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             model=str(self.get_parameter("yolo26.model").value),
             weights_path=str(self.get_parameter("yolo26.weights_path").value) or None,
             device=str(self.get_parameter("yolo26.device").value),
+            imgsz=int(self.get_parameter("yolo26.imgsz").value),
             confidence=float(self.get_parameter("yolo26.confidence").value),
             iou=float(self.get_parameter("yolo26.iou").value),
             max_fps=float(self.get_parameter("yolo26.max_fps").value),
@@ -500,6 +601,37 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
     @staticmethod
     def _iso_now() -> str:
         return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+    def _on_robot_pose_health(self, msg: Any) -> None:
+        """Accept only the latest well-formed read-only orbital pose health record."""
+
+        try:
+            payload = json.loads(str(msg.data))
+        except (AttributeError, TypeError, json.JSONDecodeError):
+            self.robot_pose_health_payload = None
+            self.robot_pose_health_received_at_s = None
+            return
+        if not isinstance(payload, dict):
+            self.robot_pose_health_payload = None
+            self.robot_pose_health_received_at_s = None
+            return
+        self.robot_pose_health_payload = payload
+        self.robot_pose_health_received_at_s = self._now_s()
+
+    def _robot_pose_health_reason(self, now_s: float | None = None) -> str | None:
+        """Keep candidate base transforms observation-only until their health is fresh."""
+
+        if not getattr(self, "robot_pose_health_required", False):
+            return None
+        reference_time = self._now_s() if now_s is None else now_s
+        received_at = getattr(self, "robot_pose_health_received_at_s", None)
+        age_s = None if received_at is None else max(0.0, reference_time - received_at)
+        return orbital_base_pose_health_reason(
+            getattr(self, "robot_pose_health_payload", None),
+            expected_base_frame=str(getattr(self, "base_frame", "")),
+            received_age_s=age_s,
+            max_age_s=float(getattr(self, "robot_pose_health_max_age_s", 0.0)),
+        )
 
     def _uses_external_rgbd(self) -> bool:
         """Remain compatible with focused tests that construct the node via __new__."""
@@ -693,6 +825,34 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             approach_goal=approach_goal,
         )
 
+    def _build_map_localized_observation(
+        self,
+        detection: Any,
+        *,
+        object_x: float,
+        object_y: float,
+        source: str,
+    ) -> LocalizedObservation:
+        """Expose a calibrated map observation without turning it into a goal.
+
+        A fixed orbital RGB-D camera can localize an object in ``map`` while the
+        Go2 is resting or its odometry is unavailable.  This is useful for the
+        semantic inventory and calibration evidence, but it must never create
+        an approach goal until a fresh ``map -> base`` transform is available.
+        """
+
+        return LocalizedObservation(
+            detection=detection,
+            x_m=object_x,
+            y_m=object_y,
+            distance_m=None,
+            bearing_deg=None,
+            frame_id=self.target_frame,
+            source=source,
+            approach_goal={},
+            robot_pose_ready=False,
+        )
+
     def _localize_depth(
         self,
         detection: Any,
@@ -731,14 +891,12 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             camera_tf = self._lookup_transform(
                 self.target_frame, camera_frame, at_time=image_stamp
             )
-            base_tf = self._lookup_transform(
-                self.target_frame, self.base_frame, at_time=image_stamp
-            )
         except TransformException:
+            self.object_frame_tf_valid = False
+            self.robot_pose_tf_valid = False
             self.tf_valid = False
             return None
         camera_translation, camera_rotation = _transform_values(camera_tf)
-        base_translation, base_rotation = _transform_values(base_tf)
         if self._uses_external_rgbd():
             calibration = self.orbital_calibration
             if calibration is None or not transform_matches_calibration(
@@ -748,6 +906,8 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
                 max_translation_error_m=self.calibration_max_tf_translation_error_m,
                 max_rotation_error_deg=self.calibration_max_tf_rotation_error_deg,
             ):
+                self.object_frame_tf_valid = False
+                self.robot_pose_tf_valid = False
                 self.tf_valid = False
                 self.orbital_calibration_valid = False
                 self.orbital_calibration_reasons = (
@@ -758,21 +918,50 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             object_x, object_y, _object_z = rotate_and_translate_point(
                 point_camera, camera_translation, camera_rotation
             )
-            return self._build_localized_observation(
+        except ValueError:
+            self.object_frame_tf_valid = False
+            self.robot_pose_tf_valid = False
+            self.tf_valid = False
+            return None
+        self.object_frame_tf_valid = True
+        source = (
+            "yolo26_external_rgbd_map"
+            if self._uses_external_rgbd()
+            else "yolo26_depth_camera_info_tf"
+        )
+        try:
+            base_tf = self._lookup_transform(
+                self.target_frame, self.base_frame, at_time=image_stamp
+            )
+        except TransformException:
+            self.robot_pose_tf_valid = False
+            self.tf_valid = False
+            return self._build_map_localized_observation(
                 detection,
                 object_x=object_x,
                 object_y=object_y,
-                base_translation=base_translation,
-                base_rotation=base_rotation,
-                source=(
-                    "yolo26_external_rgbd_map"
-                    if self._uses_external_rgbd()
-                    else "yolo26_depth_camera_info_tf"
-                ),
+                source=source,
             )
-        except ValueError:
+        if self._robot_pose_health_reason() is not None:
+            self.robot_pose_tf_valid = False
             self.tf_valid = False
-            return None
+            return self._build_map_localized_observation(
+                detection,
+                object_x=object_x,
+                object_y=object_y,
+                source=source,
+            )
+        base_translation, base_rotation = _transform_values(base_tf)
+        self.robot_pose_tf_valid = True
+        self.tf_valid = True
+        return self._build_localized_observation(
+            detection,
+            object_x=object_x,
+            object_y=object_y,
+            base_translation=base_translation,
+            base_rotation=base_rotation,
+            source=source,
+        )
 
     def _localize_lidar(
         self, detection: Any, image_stamp_s: float | None
@@ -805,16 +994,12 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
                 self.latest_scan.frame_id,
                 at_time=self.latest_scan_stamp,
             )
-            base_tf = self._lookup_transform(
-                self.target_frame,
-                self.base_frame,
-                at_time=self.latest_scan_stamp,
-            )
         except TransformException:
+            self.object_frame_tf_valid = False
+            self.robot_pose_tf_valid = False
             self.tf_valid = False
             return None
         scan_translation, scan_rotation = _transform_values(scan_tf)
-        base_translation, base_rotation = _transform_values(base_tf)
         point_scan = (
             association.distance_m * math.cos(association.bearing_rad),
             association.distance_m * math.sin(association.bearing_rad),
@@ -824,17 +1009,47 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             object_x, object_y, _object_z = rotate_and_translate_point(
                 point_scan, scan_translation, scan_rotation
             )
-            return self._build_localized_observation(
+        except ValueError:
+            self.object_frame_tf_valid = False
+            self.robot_pose_tf_valid = False
+            self.tf_valid = False
+            return None
+        self.object_frame_tf_valid = True
+        try:
+            base_tf = self._lookup_transform(
+                self.target_frame,
+                self.base_frame,
+                at_time=self.latest_scan_stamp,
+            )
+        except TransformException:
+            self.robot_pose_tf_valid = False
+            self.tf_valid = False
+            return self._build_map_localized_observation(
                 detection,
                 object_x=object_x,
                 object_y=object_y,
-                base_translation=base_translation,
-                base_rotation=base_rotation,
                 source="yolo26_lidar_fusion",
             )
-        except ValueError:
+        if self._robot_pose_health_reason() is not None:
+            self.robot_pose_tf_valid = False
             self.tf_valid = False
-            return None
+            return self._build_map_localized_observation(
+                detection,
+                object_x=object_x,
+                object_y=object_y,
+                source="yolo26_lidar_fusion",
+            )
+        base_translation, base_rotation = _transform_values(base_tf)
+        self.robot_pose_tf_valid = True
+        self.tf_valid = True
+        return self._build_localized_observation(
+            detection,
+            object_x=object_x,
+            object_y=object_y,
+            base_translation=base_translation,
+            base_rotation=base_rotation,
+            source="yolo26_lidar_fusion",
+        )
 
     def _localize(
         self,
@@ -850,6 +1065,26 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             return depth_observation
         return depth_observation or self._localize_lidar(detection, image_stamp_s)
 
+    def _publish_annotated_image(
+        self, image: Any, detections: list[Any], source_msg: Any
+    ) -> None:
+        if self.annotated_publisher is None:
+            return
+        try:
+            annotated = annotate_detections_bgr(image, detections)
+            output = bgr_to_ros_image(
+                annotated,
+                message_type=Image,
+                header=source_msg.header,
+            )
+            self.annotated_publisher.publish(output)
+            self.last_visualization_error = None
+        except Exception as exc:
+            error = f"imagen anotada no disponible: {exc}"
+            if error != self.last_visualization_error:
+                self.get_logger().warning(error)
+            self.last_visualization_error = error
+
     def _on_image(self, msg: Any) -> None:
         now_s = self._now_s()
         if not self.rate_limiter.should_process(now_s):
@@ -860,7 +1095,7 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             image = color_image_to_bgr(msg)
             detections = self.backend.detect(image)
             detections = [
-                replace(item, color=estimate_color_bgr(image, item.bbox) or item.color)
+                replace(item, color=item.color or estimate_color_bgr(image, item.bbox))
                 for item in detections
             ]
             self.detector_alive = True
@@ -871,6 +1106,7 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
             self.get_logger().error(self.last_error)
             return
 
+        self._publish_annotated_image(image, detections, msg)
         updated_at = self._iso_now()
         camera_frame = self.camera_frame_override or str(msg.header.frame_id)
         try:
@@ -951,6 +1187,7 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
 
     def _publish_health(self) -> None:
         now_s = self._now_s()
+        robot_pose_health_reason = self._robot_pose_health_reason(now_s)
         age = (
             None
             if self.last_frame_time_s is None
@@ -1007,6 +1244,42 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
         )
         if self.last_error:
             snapshot["last_error"] = self.last_error
+        identity = getattr(self.backend, "identity", None)
+        snapshot["model_identity"] = (
+            identity()
+            if callable(identity)
+            else {
+                "model_profile": getattr(self.backend, "name", self.backend_name),
+                "weights_filename": None,
+                "weights_sha256": None,
+                "device": None,
+                "image_size": None,
+            }
+        )
+        snapshot["visualization"] = {
+            "annotated_enabled": self.annotated_enabled,
+            "annotated_topic": (
+                str(
+                    getattr(
+                        self.annotated_publisher,
+                        "topic_name",
+                        PERCEPTION_ANNOTATED_IMAGE_TOPIC,
+                    )
+                )
+                if self.annotated_publisher is not None
+                else None
+            ),
+            "last_error": self.last_visualization_error,
+        }
+        snapshot["temporal_stability_gate"] = {
+            "required": self.registry.temporal_stability_required,
+            "min_consecutive_valid_observations": (
+                self.registry.min_consecutive_valid_observations
+            ),
+            "min_observation_span_s": self.registry.min_observation_span_s,
+            "max_position_spread_m": self.registry.max_position_spread_m,
+            "min_track_confidence": self.registry.min_track_confidence,
+        }
         snapshot["spatial_sources"] = {
             "depth": {
                 "source_mode": self.camera_source_mode,
@@ -1017,6 +1290,17 @@ class Yolo26PerceptionNode(Node):  # pragma: no cover - requiere ROS
                 "timestamps_synchronized": self._depth_timestamps_synchronized(),
                 "external_calibration_valid": self.orbital_calibration_valid,
                 "external_calibration_reasons": list(self.orbital_calibration_reasons),
+                "object_frame_tf_valid": self.object_frame_tf_valid,
+                "robot_pose_tf_valid": self.robot_pose_tf_valid,
+                "robot_pose_health_required": self.robot_pose_health_required,
+                "robot_pose_health_ready": robot_pose_health_reason is None,
+                "robot_pose_health_reason": robot_pose_health_reason,
+                "robot_pose_health_topic": (
+                    self.robot_pose_health_topic
+                    if self.robot_pose_health_required
+                    else None
+                ),
+                "approach_goals_available": self.tf_valid,
                 "camera_alias": (
                     self.camera_alias if self._uses_external_rgbd() else None
                 ),

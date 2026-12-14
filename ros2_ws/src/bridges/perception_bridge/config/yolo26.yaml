@@ -1,29 +1,44 @@
 perception_bridge:
   ros__parameters:
+    # HARDWARE_* exige yolo26. mock solo se acepta en SIMULATION/tests.
     backend: yolo26
     deployment_profile: HARDWARE_SAFE_LAB
+
     yolo26:
       model: yolo26n
+      # Ruta local obligatoria; el runtime nunca descarga pesos implicitamente.
       weights_path: ""
       device: cpu
+      # Validado con el holdout privado: 640 supera a 960 en recall de botella
+      # y mantiene mas de 30 FPS en la RTX 4060.
+      imgsz: 640
       confidence: 0.35
       iou: 0.50
       max_fps: 10.0
+      max_detections: 100
+
+    visualization:
+      # Diagnostico 2D para rqt_image_view/rosbag. Esta salida no participa
+      # en admision, localizacion, seguridad ni navegacion.
+      annotated_enabled: true
+
     topics:
-      # Fuente primaria: Intel RealSense D455F orbital externa. La camara Go2
-      # queda disponible solo mediante override diagnostico explicito.
+      # Camara orbital externa primaria; defaults de Intel RealSense D455.
       image: /tfg/orbital/color/image_raw
       depth: /tfg/orbital/aligned_depth_to_color/image_raw
       camera_info: /tfg/orbital/color/camera_info
       scan: /scan
+
     frames:
+      # Vacio usa msg.header.frame_id de la imagen.
       camera: ""
       lidar: ""
       target: map
       base: base_link
+
     camera:
-      # El manifiesto vacio es deliberado: sin calibracion valida solo se
-      # publica 2D y nunca se autoriza un goal.
+      # La D455 fija no comparte pose con el Go2. Sin manifiesto de extrinsecos
+      # solo publica inventario 2D; nunca genera coordenadas ni goals.
       source_mode: external_rgbd_map
       alias: primary_orbital_camera
       map_revision: UNSET
@@ -33,16 +48,28 @@ perception_bridge:
       max_position_rmse_m: 0.10
       max_tf_translation_error_m: 0.03
       max_tf_rotation_error_deg: 2.0
+
+    # El driver D455 publica profundidad registrada al RGB. Esto no equivale a
+    # calibracion map->camera y por si solo no habilita movimiento.
     depth_aligned_to_color: true
     depth:
+      # Rechaza fusion RGB-D sin timestamps de adquisicion cercanos y medidos.
       max_image_depth_delta_s: 0.2
     stand_off_m: 0.55
+
     tracking:
       merge_distance_m: 0.35
       retention_s: 300.0
+      max_tracks: 128
+      # Ningun frame aislado puede convertirse en objetivo navegable.
+      min_consecutive_valid_observations: 4
+      min_observation_span_s: 0.40
+      max_position_spread_m: 0.05
+      min_track_confidence: 0.55
+
     lidar:
-      # El LiDAR Go2 conserva su autoridad de obstaculos/seguridad, pero la
-      # vision orbital no puede asociar sus bbox a este LaserScan.
+      # El LiDAR a bordo del Go2 mantiene autoridad local de obstaculos/seguridad.
+      # Esta ruta de vision externa nunca asocia bbox externas con LaserScan Go2.
       enabled: false
       calibration_validated: false
       camera_to_scan_yaw_deg: 0.0
@@ -52,6 +79,7 @@ perception_bridge:
       max_window_deg: 6.0
       min_samples: 3
       max_mad_m: 0.25
+
     readiness:
       max_frame_age_s: 1.5
       min_fps: 4.0

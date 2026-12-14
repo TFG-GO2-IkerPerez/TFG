@@ -13,6 +13,7 @@ descargan en arranque seguro o en tests.
 
 from __future__ import annotations
 
+import hashlib
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -22,7 +23,7 @@ from typing import Any
 from ..contracts import BoundingBox2D, Detection2D
 from .base import PerceptionConfigError
 
-SUPPORTED_MODELS = ("yolo26n", "yolo26s")
+SUPPORTED_MODELS = ("yolo26n", "yolo26s", "yoloe26s_lab")
 DEFAULT_MODEL = "yolo26n"
 CANONICAL_CLASS_ALIASES = {
     "sports ball": "ball",
@@ -37,6 +38,10 @@ CANONICAL_CLASS_ALIASES = {
     "button": "button",
     "cone": "cone",
 }
+CANONICAL_OBJECT_CLASSES = frozenset(CANONICAL_CLASS_ALIASES.values())
+LABEL_COLOR_PREFIXES = frozenset(
+    {"black", "blue", "brown", "green", "orange", "red", "white", "yellow"}
+)
 
 
 @dataclass(frozen=True)
@@ -44,6 +49,7 @@ class Yolo26Config:
     model: str = DEFAULT_MODEL
     weights_path: str | None = None
     device: str = "cpu"
+    imgsz: int = 640
     confidence: float = 0.35
     iou: float = 0.5
     max_fps: float = 10.0
@@ -60,6 +66,15 @@ class Yolo26Config:
             raise PerceptionConfigError("confidence debe estar en [0, 1].")
         if not math.isfinite(self.iou) or not (0.0 <= self.iou <= 1.0):
             raise PerceptionConfigError("iou debe estar en [0, 1].")
+        if (
+            isinstance(self.imgsz, bool)
+            or not isinstance(self.imgsz, int)
+            or not 320 <= self.imgsz <= 2048
+            or self.imgsz % 32 != 0
+        ):
+            raise PerceptionConfigError(
+                "imgsz debe ser multiplo de 32 y estar entre 320 y 2048."
+            )
         if not math.isfinite(self.max_fps) or self.max_fps <= 0.0:
             raise PerceptionConfigError("max_fps debe ser > 0.")
         if (
@@ -103,8 +118,29 @@ def _coerce_xyxy(value: Any) -> tuple[float, float, float, float]:
 def canonical_class_name(raw_name: str) -> str:
     """Normalize detector labels to the stable HRI/perception taxonomy."""
 
+    object_class, _color = canonical_label_parts(raw_name)
+    return object_class
+
+
+def canonical_label_parts(raw_name: str) -> tuple[str, str | None]:
+    """Return the stable class and an optional explicit color prompt.
+
+    Open-vocabulary profiles use labels such as ``green bottle`` and
+    ``orange ball``. Only a known color followed by an already supported HRI
+    class is split. A generic COCO class such as ``orange`` or ``mouse`` is
+    deliberately preserved and can never become a ball by heuristic.
+    """
+
     normalized = " ".join(raw_name.strip().lower().replace("_", " ").split())
-    return CANONICAL_CLASS_ALIASES.get(normalized, normalized)
+    direct = CANONICAL_CLASS_ALIASES.get(normalized)
+    if direct is not None:
+        return direct, None
+    color, separator, remainder = normalized.partition(" ")
+    if separator and color in LABEL_COLOR_PREFIXES:
+        canonical_remainder = CANONICAL_CLASS_ALIASES.get(remainder, remainder)
+        if canonical_remainder in CANONICAL_OBJECT_CLASSES:
+            return canonical_remainder, color
+    return normalized, None
 
 
 def _class_name(names: Any, class_id: int) -> str:
@@ -182,13 +218,15 @@ def results_to_detections(
             ):
                 continue
             class_id = int(class_value)
-            object_class = canonical_class_name(_class_name(names, class_id))
+            object_class, prompted_color = canonical_label_parts(
+                _class_name(names, class_id)
+            )
             detections.append(
                 Detection2D(
                     object_class=object_class,
                     confidence=confidence,
                     bbox=BoundingBox2D(x1, y1, x2, y2),
-                    color=color_map.get(object_class),
+                    color=color_map.get(object_class, prompted_color),
                     track_id=_coerce_track_id(getattr(box, "id", None)),
                 )
             )
@@ -216,9 +254,20 @@ class UltralyticsYolo26Backend:
         self.config = config or Yolo26Config()
         self.name = self.config.model
         self._model: Any = None
+        self._weights_name: str | None = None
+        self._weights_sha256: str | None = None
 
     def is_ready(self) -> bool:
         return self._model is not None
+
+    def identity(self) -> dict[str, object]:
+        return {
+            "model_profile": self.config.model,
+            "weights_filename": self._weights_name,
+            "weights_sha256": self._weights_sha256,
+            "device": self.config.device,
+            "image_size": self.config.imgsz,
+        }
 
     def load(self) -> None:
         try:
@@ -233,12 +282,19 @@ class UltralyticsYolo26Backend:
         weights = self.config.weights_path or f"{self.config.model}.pt"
         # No auto-download: solo se construye YOLO si el fichero existe en local.
         # Asi ni los tests ni un arranque seguro pueden disparar una descarga.
-        if not Path(weights).exists():
+        weights_path = Path(weights).expanduser().resolve()
+        if not weights_path.is_file():
             raise PerceptionConfigError(
                 f"Pesos no encontrados: {weights}. No se descargan automaticamente; "
                 "provee el fichero de pesos del modelo en el host (weights_path)."
             )
-        self._model = YOLO(weights)
+        digest = hashlib.sha256()
+        with weights_path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        self._model = YOLO(str(weights_path))
+        self._weights_name = weights_path.name
+        self._weights_sha256 = digest.hexdigest()
 
     def detect(self, image: Any) -> list[Detection2D]:
         if self._model is None:
@@ -250,6 +306,7 @@ class UltralyticsYolo26Backend:
             conf=self.config.confidence,
             iou=self.config.iou,
             device=self.config.device,
+            imgsz=self.config.imgsz,
             max_det=self.config.max_detections,
             verbose=False,
         )

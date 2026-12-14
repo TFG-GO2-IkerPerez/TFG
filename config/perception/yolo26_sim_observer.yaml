@@ -5,13 +5,20 @@
     backend: yolo26
     deployment_profile: SIMULATION
     yolo26:
-      model: yolo26n
+      # Perfil open-vocabulary materializado en un .pt local: no necesita
+      # CLIP ni red durante el runtime y conserva estas clases coloreadas.
+      model: yoloe26s_lab
       weights_path: ""
       device: cpu
+      # El perfil promptado fue aceptado a 640; resoluciones superiores reducen
+      # el recall de botella en el holdout y no se promocionan por intuicion.
+      imgsz: 640
       confidence: 0.30
       iou: 0.50
       max_fps: 8.0
       max_detections: 100
+    visualization:
+      annotated_enabled: true
     topics:
       image: /tfg/sim/orbital/image_raw
       # Gazebo no publica depth para esta camara. El topic deliberadamente

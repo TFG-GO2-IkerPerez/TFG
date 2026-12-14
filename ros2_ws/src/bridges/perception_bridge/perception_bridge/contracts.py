@@ -203,25 +203,46 @@ class LocalizedObservation:
     detection: Detection2D
     x_m: float
     y_m: float
-    distance_m: float
-    bearing_deg: float
+    distance_m: float | None
+    bearing_deg: float | None
     frame_id: str
     source: str
     approach_goal: dict[str, float] = field(default_factory=dict)
+    # An external RGB-D camera can place an object in `map` even while the Go2
+    # has not published a fresh map->base transform.  Coordinates remain
+    # observable in that case, but an approach goal is deliberately absent.
+    robot_pose_ready: bool = True
 
     def __post_init__(self) -> None:
         if not self.frame_id.strip():
             raise ValueError("LocalizedObservation requiere frame_id.")
         if not self.source.strip():
             raise ValueError("LocalizedObservation requiere source de localizacion.")
-        if not all(
-            math.isfinite(value)
-            for value in (self.x_m, self.y_m, self.distance_m, self.bearing_deg)
-        ):
-            raise ValueError("LocalizedObservation requiere geometria finita.")
-        if self.distance_m < 0.0:
-            raise ValueError("LocalizedObservation requiere distancia no negativa.")
+        if not all(math.isfinite(value) for value in (self.x_m, self.y_m)):
+            raise ValueError("LocalizedObservation requiere coordenadas map finitas.")
+        has_relative_geometry = (
+            self.distance_m is not None or self.bearing_deg is not None
+        )
+        if has_relative_geometry:
+            if self.distance_m is None or self.bearing_deg is None:
+                raise ValueError(
+                    "LocalizedObservation requiere distancia y rumbo juntos."
+                )
+            if not all(
+                math.isfinite(value) for value in (self.distance_m, self.bearing_deg)
+            ):
+                raise ValueError(
+                    "LocalizedObservation requiere geometria relativa finita."
+                )
+            if self.distance_m < 0.0:
+                raise ValueError("LocalizedObservation requiere distancia no negativa.")
+        elif self.robot_pose_ready:
+            raise ValueError(
+                "LocalizedObservation con pose de robot requiere distancia y rumbo."
+            )
         if self.approach_goal:
+            if not self.robot_pose_ready:
+                raise ValueError("approach_goal requiere una pose fresca del robot.")
             required = ("x_m", "y_m", "yaw_deg")
             if not all(key in self.approach_goal for key in required):
                 raise ValueError("approach_goal requiere x_m, y_m e yaw_deg.")
@@ -259,6 +280,12 @@ class PerceivedObject:
     frame_id: str | None = None
     source: str = "perception_2d"
     bbox: BoundingBox2D | None = None
+    temporal_stability_required: bool = False
+    temporal_stable: bool = True
+    consecutive_valid_observations: int = 0
+    observation_span_s: float = 0.0
+    position_spread_m: float | None = None
+    robot_pose_ready: bool = False
 
     @property
     def motion_target_ready(self) -> bool:
@@ -266,6 +293,8 @@ class PerceivedObject:
             self.localized
             and self.validated
             and is_spatially_validated_source(self.source)
+            and self.robot_pose_ready
+            and (not self.temporal_stability_required or self.temporal_stable)
         )
 
     @classmethod
@@ -292,6 +321,7 @@ class PerceivedObject:
             validated=False,
             source=source,
             bbox=detection.bbox,
+            robot_pose_ready=False,
         )
 
     @classmethod
@@ -304,6 +334,11 @@ class PerceivedObject:
         ambiguous: bool = False,
         risk: str = "unknown",
         min_confidence: float = 0.5,
+        temporal_stability_required: bool = False,
+        temporal_stable: bool = True,
+        consecutive_valid_observations: int = 1,
+        observation_span_s: float = 0.0,
+        position_spread_m: float | None = 0.0,
     ) -> "PerceivedObject":
         detection = observation.detection
         # Ambiguedad semantica y validez perceptiva son conceptos distintos.
@@ -324,14 +359,28 @@ class PerceivedObject:
             risk=risk,
             localized=True,
             validated=validated,
-            distance_m=round(observation.distance_m, 3),
-            bearing_deg=round(observation.bearing_deg, 1),
+            distance_m=(
+                round(observation.distance_m, 3)
+                if observation.distance_m is not None
+                else None
+            ),
+            bearing_deg=(
+                round(observation.bearing_deg, 1)
+                if observation.bearing_deg is not None
+                else None
+            ),
             x_m=round(observation.x_m, 3),
             y_m=round(observation.y_m, 3),
             approach_goal=dict(observation.approach_goal) or None,
             frame_id=observation.frame_id,
             source=observation.source,
             bbox=detection.bbox,
+            temporal_stability_required=temporal_stability_required,
+            temporal_stable=temporal_stable,
+            consecutive_valid_observations=max(0, int(consecutive_valid_observations)),
+            observation_span_s=max(0.0, float(observation_span_s)),
+            position_spread_m=position_spread_m,
+            robot_pose_ready=observation.robot_pose_ready,
         )
 
     def spatial_validation(self) -> dict[str, Any]:
@@ -345,15 +394,30 @@ class PerceivedObject:
         elif not self.validated:
             status = "not_validated"
             reason = "confianza insuficiente o validacion espacial fallida"
+        elif not self.robot_pose_ready:
+            status = "robot_pose_unavailable"
+            reason = (
+                "objeto localizado en el mapa; falta una pose fresca del Go2 "
+                "para aproximarse"
+            )
+        elif self.temporal_stability_required and not self.temporal_stable:
+            status = "temporally_unstable"
+            reason = "la posicion aun no acumula observaciones consecutivas estables"
         else:
             status = "validated"
-            reason = "fuente espacial fiable y confianza suficiente"
+            reason = (
+                "fuente espacial, confianza y estabilidad temporal suficientes"
+                if self.temporal_stability_required
+                else "fuente espacial fiable y confianza suficiente"
+            )
         return {
             "source": self.source,
             "modality": modality or "none",
             "status": status,
             "motion_target_ready": self.motion_target_ready,
             "reason": reason,
+            "temporal_stability_required": self.temporal_stability_required,
+            "temporal_stable": self.temporal_stable,
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -368,10 +432,24 @@ class PerceivedObject:
             "localized": self.localized,
             "validated": self.validated,
             "motion_target_ready": self.motion_target_ready,
+            "robot_pose_ready": self.robot_pose_ready,
+            "approach_goal_ready": bool(self.approach_goal),
             "risk": self.risk,
             "source": self.source,
             "spatial_validation": self.spatial_validation(),
         }
+        if self.localized:
+            data["temporal_stability"] = {
+                "required": self.temporal_stability_required,
+                "stable": self.temporal_stable,
+                "consecutive_valid_observations": (self.consecutive_valid_observations),
+                "observation_span_s": round(self.observation_span_s, 3),
+                "position_spread_m": (
+                    None
+                    if self.position_spread_m is None
+                    else round(self.position_spread_m, 4)
+                ),
+            }
         if self.color is not None:
             data["color"] = self.color
         if self.bbox is not None:
@@ -414,6 +492,9 @@ class PerceptionInventory:
             "validated_count": sum(1 for item in self.detections if item.validated),
             "motion_ready_count": sum(
                 1 for item in self.detections if item.motion_target_ready
+            ),
+            "robot_pose_ready_count": sum(
+                1 for item in self.detections if item.robot_pose_ready
             ),
             "localized_count": sum(1 for item in self.detections if item.localized),
         }

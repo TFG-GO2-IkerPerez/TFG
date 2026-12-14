@@ -12,6 +12,7 @@
     }
   },
   "outputs": {
+    "annotated_image_topic": "/tfg/perception/yolo_inference/annotated",
     "health_topic": "/tfg/perception/yolo_inference/health",
     "inventory_topic": "/tfg/perception/yolo_inference/detections"
   },

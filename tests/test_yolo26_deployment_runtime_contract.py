@@ -94,7 +94,13 @@ def test_runtime_exposes_fail_closed_lidar_controls() -> None:
     )
     assert '"lidar_enabled:=$lidar_enabled"' in runner
     assert '"lidar_calibration_validated:=$lidar_calibration_validated"' in runner
-    assert 'DeclareLaunchArgument("device", default_value="cpu")' in launch
+    for required_identity in ("model", "weights_path", "device"):
+        declaration = launch.split(
+            f'DeclareLaunchArgument(\n                "{required_identity}",',
+            1,
+        )[1].split("),", 1)[0]
+        assert "default_value" not in declaration
+        assert "description=" in declaration
     assert '"yolo26.device": ParameterValue(device, value_type=str)' in launch
 
 

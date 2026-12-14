@@ -117,6 +117,52 @@ def test_registry_caps_tracks_without_replacing_current_matches() -> None:
     assert positions_by_id == {"ball_blue_1": 0.05, "ball_blue_2": 1.05}
 
 
+def test_registry_requires_consecutive_spatially_stable_observations() -> None:
+    registry = LocalizedObjectRegistry(
+        merge_distance_m=0.35,
+        retention_s=10.0,
+        min_consecutive_valid_observations=4,
+        min_observation_span_s=0.4,
+        max_position_spread_m=0.05,
+        min_track_confidence=0.55,
+    )
+
+    for now_s, x_m in ((0.0, 1.0), (0.15, 1.01), (0.30, 0.99)):
+        item = registry.update([_observation(x_m)], now_s=now_s)[0]
+        assert item.validated is True
+        assert item.temporal_stable is False
+        assert item.motion_target_ready is False
+        assert item.spatial_validation()["status"] == "temporally_unstable"
+
+    item = registry.update([_observation(1.0)], now_s=0.45)[0]
+    assert item.temporal_stable is True
+    assert item.motion_target_ready is True
+    assert item.consecutive_valid_observations == 4
+    assert item.observation_span_s == pytest.approx(0.45)
+    assert item.position_spread_m == pytest.approx(0.02)
+
+
+def test_registry_resets_temporal_evidence_after_jump_or_missed_frame() -> None:
+    registry = LocalizedObjectRegistry(
+        merge_distance_m=0.35,
+        retention_s=10.0,
+        min_consecutive_valid_observations=3,
+        min_observation_span_s=0.2,
+        max_position_spread_m=0.05,
+    )
+    registry.update([_observation(1.0)], now_s=0.0)
+    registry.update([_observation(1.01)], now_s=0.1)
+
+    jumped = registry.update([_observation(1.2)], now_s=0.2)[0]
+    assert jumped.consecutive_valid_observations == 1
+    assert jumped.motion_target_ready is False
+
+    registry.update([], now_s=0.3)
+    after_gap = registry.update([_observation(1.2)], now_s=0.4)[0]
+    assert after_gap.consecutive_valid_observations == 1
+    assert after_gap.motion_target_ready is False
+
+
 def test_retained_track_serializes_its_own_capture_age_and_stale_state() -> None:
     registry = LocalizedObjectRegistry(retention_s=300.0)
     captured_at = "2026-07-13T10:00:00+00:00"

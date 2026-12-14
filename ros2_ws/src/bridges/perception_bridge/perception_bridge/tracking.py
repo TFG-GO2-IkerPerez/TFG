@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import math
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import dataclass
 
-from .contracts import LocalizedObservation, PerceivedObject, PerceptionInventory
+from .contracts import (
+    LocalizedObservation,
+    PerceivedObject,
+    PerceptionInventory,
+    is_spatially_validated_source,
+)
 
 
 @dataclass
@@ -16,6 +21,7 @@ class _Track:
     last_seen_s: float
     captured_at: str | None
     last_seen_cycle: int
+    position_evidence: deque[tuple[float, float, float]]
 
 
 class LocalizedObjectRegistry:
@@ -27,12 +33,43 @@ class LocalizedObjectRegistry:
         merge_distance_m: float = 0.35,
         retention_s: float = 300.0,
         max_tracks: int = 128,
+        min_consecutive_valid_observations: int = 1,
+        min_observation_span_s: float = 0.0,
+        max_position_spread_m: float = math.inf,
+        min_track_confidence: float = 0.5,
     ) -> None:
         if merge_distance_m <= 0.0 or retention_s <= 0.0 or max_tracks <= 0:
             raise ValueError("Los umbrales del registro deben ser positivos.")
+        if (
+            isinstance(min_consecutive_valid_observations, bool)
+            or not isinstance(min_consecutive_valid_observations, int)
+            or not 1 <= min_consecutive_valid_observations <= 64
+        ):
+            raise ValueError(
+                "min_consecutive_valid_observations debe estar entre 1 y 64."
+            )
+        if (
+            not math.isfinite(min_observation_span_s)
+            or min_observation_span_s < 0.0
+            or max_position_spread_m <= 0.0
+            or math.isnan(max_position_spread_m)
+            or not math.isfinite(min_track_confidence)
+            or not 0.0 <= min_track_confidence <= 1.0
+        ):
+            raise ValueError("Los umbrales de estabilidad temporal no son validos.")
         self.merge_distance_m = merge_distance_m
         self.retention_s = retention_s
         self.max_tracks = max_tracks
+        self.min_consecutive_valid_observations = min_consecutive_valid_observations
+        self.min_observation_span_s = min_observation_span_s
+        self.max_position_spread_m = max_position_spread_m
+        self.min_track_confidence = min_track_confidence
+        self.temporal_stability_required = (
+            min_consecutive_valid_observations > 1
+            or min_observation_span_s > 0.0
+            or math.isfinite(max_position_spread_m)
+        )
+        self._evidence_window_size = max(min_consecutive_valid_observations, 8)
         self._tracks: dict[str, _Track] = {}
         self._next_by_class_color: Counter[tuple[str, str]] = Counter()
         self._update_cycle = 0
@@ -45,6 +82,82 @@ class LocalizedObjectRegistry:
     def _new_id(self, key: tuple[str, str]) -> str:
         self._next_by_class_color[key] += 1
         return f"{key[0]}_{key[1]}_{self._next_by_class_color[key]}"
+
+    def _valid_temporal_observation(self, observation: LocalizedObservation) -> bool:
+        return (
+            observation.detection.confidence >= self.min_track_confidence
+            and is_spatially_validated_source(observation.source)
+        )
+
+    @staticmethod
+    def _position_spread(
+        evidence: deque[tuple[float, float, float]],
+    ) -> float:
+        positions = [(x_m, y_m) for _time_s, x_m, y_m in evidence]
+        return max(
+            (
+                math.hypot(x1 - x2, y1 - y2)
+                for index, (x1, y1) in enumerate(positions)
+                for x2, y2 in positions[index + 1 :]
+            ),
+            default=0.0,
+        )
+
+    def _new_position_evidence(
+        self,
+        observation: LocalizedObservation,
+        *,
+        now_s: float,
+    ) -> deque[tuple[float, float, float]]:
+        evidence: deque[tuple[float, float, float]] = deque(
+            maxlen=self._evidence_window_size
+        )
+        if self._valid_temporal_observation(observation):
+            evidence.append((now_s, observation.x_m, observation.y_m))
+        return evidence
+
+    def _update_position_evidence(
+        self,
+        track: _Track,
+        observation: LocalizedObservation,
+        *,
+        now_s: float,
+    ) -> None:
+        if (
+            track.last_seen_cycle != self._update_cycle - 1
+            or not self._valid_temporal_observation(observation)
+        ):
+            track.position_evidence = self._new_position_evidence(
+                observation, now_s=now_s
+            )
+            return
+        candidate = deque(
+            track.position_evidence,
+            maxlen=self._evidence_window_size,
+        )
+        candidate.append((now_s, observation.x_m, observation.y_m))
+        if self._position_spread(candidate) > self.max_position_spread_m:
+            candidate = self._new_position_evidence(observation, now_s=now_s)
+        track.position_evidence = candidate
+
+    def _temporal_metrics(self, track: _Track) -> tuple[bool, int, float, float | None]:
+        count = len(track.position_evidence)
+        if count:
+            span_s = max(
+                0.0,
+                track.position_evidence[-1][0] - track.position_evidence[0][0],
+            )
+            spread_m: float | None = self._position_spread(track.position_evidence)
+        else:
+            span_s = 0.0
+            spread_m = None
+        stable = (
+            count >= self.min_consecutive_valid_observations
+            and span_s >= self.min_observation_span_s
+            and spread_m is not None
+            and spread_m <= self.max_position_spread_m
+        )
+        return stable, count, span_s, spread_m
 
     @staticmethod
     def _observation_sort_key(
@@ -103,7 +216,9 @@ class LocalizedObjectRegistry:
             if object_id in claimed_tracks or index in claimed_observations:
                 continue
             track = self._tracks[object_id]
-            track.observation = observations[index]
+            observation = observations[index]
+            self._update_position_evidence(track, observation, now_s=now_s)
+            track.observation = observation
             track.last_seen_s = now_s
             track.captured_at = captured_at
             track.last_seen_cycle = self._update_cycle
@@ -130,6 +245,7 @@ class LocalizedObjectRegistry:
                 now_s,
                 captured_at,
                 self._update_cycle,
+                self._new_position_evidence(observation, now_s=now_s),
             )
         return self.snapshot(now_s=now_s)
 
@@ -181,10 +297,17 @@ class LocalizedObjectRegistry:
         )
         objects = []
         for object_id, track in self._tracks.items():
+            stable, count, span_s, spread_m = self._temporal_metrics(track)
             item = PerceivedObject.from_observation(
                 track.observation,
                 object_id=object_id,
                 ambiguous=counts[self._key(track.observation)] > 1,
+                min_confidence=self.min_track_confidence,
+                temporal_stability_required=self.temporal_stability_required,
+                temporal_stable=stable,
+                consecutive_valid_observations=count,
+                observation_span_s=span_s,
+                position_spread_m=spread_m,
             )
             objects.append(item)
         return tuple(sorted(objects, key=lambda item: item.object_id))

@@ -16,6 +16,7 @@ setup(
     install_requires=[],
     entry_points={
         "console_scripts": [
+            "orbital_aruco_base_pose_node = perception_bridge.orbital_aruco_base_pose_node:main",
             "yolo26_perception_node = perception_bridge.yolo26_perception_node:main",
         ],
     },
