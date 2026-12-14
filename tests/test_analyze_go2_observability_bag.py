@@ -244,6 +244,103 @@ def test_full_analysis_preserves_non_actuating_boundaries() -> None:
         "map_to_robot_calibration_established": False,
         "motion_safety_inputs_ready": False,
     }
+    assert all(
+        "No odometry" not in limitation and "No point-cloud" not in limitation
+        for limitation in report["limitations"]
+    )
+    assert report["limitations"][-1] == (
+        "Captured /tf_static has limited spatial scope: it contains neither a map "
+        "frame nor a Go2 base frame."
+    )
+
+
+@pytest.mark.parametrize(
+    ("tf_static_samples", "expected_limitation"),
+    [
+        (
+            (),
+            "No TF transform evidence exists in this static bag: /tf_static has "
+            "zero captured messages.",
+        ),
+        (
+            _samples(SimpleNamespace(transforms=())),
+            "Captured /tf_static messages contain no transform entries; spatial "
+            "frame evidence is absent.",
+        ),
+        (
+            _samples(
+                SimpleNamespace(
+                    transforms=(
+                        SimpleNamespace(
+                            header=SimpleNamespace(frame_id="orbital_link"),
+                            child_frame_id="orbital_color_frame",
+                        ),
+                    )
+                )
+            ),
+            "Captured /tf_static has limited spatial scope: it contains neither a "
+            "map frame nor a Go2 base frame.",
+        ),
+        (
+            _samples(
+                SimpleNamespace(
+                    transforms=(
+                        SimpleNamespace(
+                            header=SimpleNamespace(frame_id="map"),
+                            child_frame_id="camera_link",
+                        ),
+                    )
+                )
+            ),
+            "Captured /tf_static has limited spatial scope: it contains a map frame "
+            "but no Go2 base frame.",
+        ),
+        (
+            _samples(
+                SimpleNamespace(
+                    transforms=(
+                        SimpleNamespace(
+                            header=SimpleNamespace(frame_id="odom"),
+                            child_frame_id="base_link",
+                        ),
+                    )
+                )
+            ),
+            "Captured /tf_static has limited spatial scope: it contains a Go2 base "
+            "frame but no map frame.",
+        ),
+        (
+            _samples(
+                SimpleNamespace(
+                    transforms=(
+                        SimpleNamespace(
+                            header=SimpleNamespace(frame_id="map"),
+                            child_frame_id="base_link",
+                        ),
+                    )
+                )
+            ),
+            (
+                "Captured /tf_static includes a map frame and a Go2 base frame, but "
+                "does not establish localization or any map-to-robot or "
+                "map-to-orbital-camera calibration."
+            ),
+        ),
+    ],
+)
+def test_tf_static_limitations_follow_captured_evidence(
+    tf_static_samples, expected_limitation
+) -> None:
+    report = analyze_samples(
+        {
+            analyzer.LOW_STATE_TOPIC: _samples(_low_state(tick=1)),
+            analyzer.SPORT_MODE_TOPIC: _samples(_sport_mode()),
+            analyzer.TF_STATIC_TOPIC: tf_static_samples,
+        },
+        bag_report={},
+    )
+
+    assert report["limitations"][-1] == expected_limitation
 
 
 def test_required_state_channels_cannot_be_silently_omitted() -> None:

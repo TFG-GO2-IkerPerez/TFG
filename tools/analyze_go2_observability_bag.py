@@ -628,6 +628,45 @@ def summarize_tf_static(
     }
 
 
+def describe_tf_static_limitations(tf_static: dict[str, object]) -> list[str]:
+    """Describe only the spatial evidence actually present in ``/tf_static``."""
+    message_count = int(tf_static["message_count"])
+    transform_count = int(tf_static["transform_count"])
+    contains_map_frame = bool(tf_static["contains_map_frame"])
+    contains_go2_base_frame = bool(tf_static["contains_go2_base_frame"])
+
+    if message_count == 0:
+        return [
+            "No TF transform evidence exists in this static bag: /tf_static has "
+            "zero captured messages."
+        ]
+    if transform_count == 0:
+        return [
+            "Captured /tf_static messages contain no transform entries; spatial "
+            "frame evidence is absent."
+        ]
+    if not contains_map_frame and not contains_go2_base_frame:
+        return [
+            "Captured /tf_static has limited spatial scope: it contains neither a "
+            "map frame nor a Go2 base frame."
+        ]
+    if not contains_map_frame:
+        return [
+            "Captured /tf_static has limited spatial scope: it contains a Go2 base "
+            "frame but no map frame."
+        ]
+    if not contains_go2_base_frame:
+        return [
+            "Captured /tf_static has limited spatial scope: it contains a map frame "
+            "but no Go2 base frame."
+        ]
+    return [
+        "Captured /tf_static includes a map frame and a Go2 base frame, but does "
+        "not establish localization or any map-to-robot or map-to-orbital-camera "
+        "calibration."
+    ]
+
+
 def analyze_samples(
     samples: dict[str, Sequence[TimestampedMessage]],
     *,
@@ -663,6 +702,14 @@ def analyze_samples(
     }
     odometry_topics_active = sorted(active_topics.intersection(ODOMETRY_TOPICS))
     point_cloud_topics_active = sorted(active_topics.intersection(POINT_CLOUD_TOPICS))
+    missing_spatial_evidence: list[str] = []
+    if not odometry_topics_active:
+        missing_spatial_evidence.append("No odometry sample exists in this static bag.")
+    if not point_cloud_topics_active:
+        missing_spatial_evidence.append(
+            "No point-cloud sample exists in this static bag."
+        )
+    tf_static = summarize_tf_static(samples.get(TF_STATIC_TOPIC, ()))
     return {
         "schema": SCHEMA,
         "read_only": True,
@@ -681,7 +728,7 @@ def analyze_samples(
         "sport_mode_state_by_topic": sport_mode_by_topic,
         "lidar_state": summarize_lidar_state(samples.get(LIDAR_STATE_TOPIC, ())),
         "lidar_imu": summarize_lidar_imu(samples.get(LIDAR_IMU_TOPIC, ())),
-        "tf_static": summarize_tf_static(samples.get(TF_STATIC_TOPIC, ())),
+        "tf_static": tf_static,
         "spatial_evidence": {
             "odometry_topics_active": odometry_topics_active,
             "point_cloud_topics_active": point_cloud_topics_active,
@@ -693,8 +740,8 @@ def analyze_samples(
             "Historical replay does not prove current robot state or hardware presence.",
             "Zero or constant vendor fields are reported, not guessed or repaired.",
             "Motor lost fields are counters with unverified live semantics.",
-            "No odometry or point cloud sample exists in this static bag.",
-            "Captured tf_static does not establish map-to-Go2 or map-to-orbital-camera calibration.",
+            *missing_spatial_evidence,
+            *describe_tf_static_limitations(tf_static),
         ],
     }
 

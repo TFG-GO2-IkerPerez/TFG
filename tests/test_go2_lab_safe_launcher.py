@@ -11,6 +11,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = REPO_ROOT / "scripts" / "run_go2_lab_safe_voice.sh"
+SAFE_STOP = REPO_ROOT / "scripts" / "stop_go2_lab_safe_voice.sh"
 LAB_DAY = REPO_ROOT / "scripts" / "go2_lab_day.sh"
 PROBE = REPO_ROOT / "scripts" / "probe_go2_observability.sh"
 
@@ -306,6 +307,7 @@ def test_safe_voice_forces_non_actuating_local_first_environment() -> None:
     source = LAUNCHER.read_text(encoding="utf-8")
 
     for assignment in (
+        'export TFG_TARGET_MODE="HARDWARE_SAFE_LAB"',
         'export TFG_GO2_REAL_MOTION_ENABLE="0"',
         'export TFG_GO2_REAL_NAV_ENABLE="0"',
         'export TFG_GO2_REAL_ARM_ENABLE="0"',
@@ -318,6 +320,7 @@ def test_safe_voice_forces_non_actuating_local_first_environment() -> None:
     ):
         assert assignment in source
 
+    assert 'export TFG_TARGET_MODE="HARDWARE"' not in source
     assert "--require-telemetry" in source
     assert "run_go2_command_bridge.sh" not in source
     assert "--no-probe" not in source
@@ -384,8 +387,27 @@ def test_safe_voice_uses_external_primary_vision_and_opt_in_go2_diagnostics() ->
     assert 'relay_source_topic="/frontvideostream"' in source
     assert 'relay_image_topic="/go2/front_camera/image_raw"' in source
     assert 'if [[ "$go2_relay_enabled" == "yes" ]]; then' in source
+    assert "H.264 CDR" in source
+    assert "relay JPEG heredado no es valido" in source
     assert '--image-topic "$primary_camera_image_topic"' in source
     assert 'TFG_PERCEPTION_IMAGE_TOPIC="$primary_camera_image_topic"' in source
+
+
+def test_safe_voice_tracks_validated_orbital_tf_before_yolo_without_control() -> None:
+    source = LAUNCHER.read_text(encoding="utf-8")
+    stop_source = SAFE_STOP.read_text(encoding="utf-8")
+
+    tf_start = source.index('"$repo_root/tools/publish_orbital_calibration_tf.py"')
+    yolo_start = source.index('"$repo_root/scripts/run_yolo26_perception.sh"')
+
+    assert tf_start < yolo_start
+    assert "TFG_PRIMARY_CAMERA_CALIBRATION_TF_AUTOSTART" in source
+    assert '--expect-sha256 "$primary_camera_calibration_sha256"' in source
+    assert "ORBITAL_CALIBRATION_TF_PID=%s" in source
+    assert "TF orbital no actuante activo" in source
+    assert "run_go2_command_bridge.sh" not in source
+    assert "ORBITAL_CALIBRATION_TF_PID" in stop_source
+    assert "publish_orbital_calibration_tf\\.py" in stop_source
 
 
 def test_safe_voice_gateway_uses_host_network_without_command_dependencies() -> None:

@@ -68,9 +68,9 @@ Modo:
   La vision primaria es una camara externa fija de laboratorio (default Intel
   RealSense D455). En esta sesion no actuante puede trabajar en inventario 2D
   sin extrinsecos; no crea coordenadas ni goals. Todo perfil con movimiento
-  exige calibracion privada valida, fresca y con SHA-256 coincidente. El relay de la camara
-  frontal Go2 es diagnostico opcional (TFG_GO2_FRONT_VIDEO_RELAY_ENABLE=1) y
-  nunca alimenta YOLO26 ni se asocia a LaserScan. El LiDAR del Go2 conserva su
+  exige calibracion privada valida, fresca y con SHA-256 coincidente. La camara
+  frontal Go2 queda pendiente de un relay H.264 validado y nunca alimenta
+  YOLO26 ni se asocia a LaserScan. El LiDAR del Go2 conserva su
   autoridad local de obstaculos/seguridad fuera de la asociacion visual.
 EOF
 }
@@ -148,7 +148,7 @@ source "$repo_root/scripts/source_prepared_semantic_env.sh"
 # Anula cualquier capacidad real heredada. El informe presencial solo es
 # evidencia y nunca arma publishers.
 enforce_non_actuating_environment() {
-  export TFG_TARGET_MODE="HARDWARE"
+  export TFG_TARGET_MODE="HARDWARE_SAFE_LAB"
   export TFG_GO2_REAL_MOTION_ENABLE="0"
   export TFG_GO2_REAL_NAV_ENABLE="0"
   export TFG_GO2_REAL_ARM_ENABLE="0"
@@ -184,6 +184,10 @@ configure_perception_inputs() {
   primary_camera_calibration_sha256="${TFG_PRIMARY_CAMERA_CALIBRATION_SHA256:-}"
   primary_camera_calibration_captured_at="${TFG_PRIMARY_CAMERA_CALIBRATION_CAPTURED_AT:-}"
   primary_camera_calibration_max_age_seconds="${TFG_PRIMARY_CAMERA_CALIBRATION_MAX_AGE_SECONDS:-86400}"
+  primary_camera_calibration_tf_autostart="yes"
+  if ! is_true "${TFG_PRIMARY_CAMERA_CALIBRATION_TF_AUTOSTART:-1}"; then
+    primary_camera_calibration_tf_autostart="no"
+  fi
   primary_camera_driver_package="${TFG_PRIMARY_CAMERA_DRIVER_PACKAGE:-realsense2_camera}"
   primary_camera_host_package="${TFG_PRIMARY_CAMERA_HOST_PACKAGE:-ros-humble-realsense2-camera}"
   primary_camera_autostart="yes"
@@ -196,7 +200,8 @@ configure_perception_inputs() {
   go2_relay_enabled="no"
 
   if is_true "${TFG_GO2_FRONT_VIDEO_RELAY_ENABLE:-0}"; then
-    go2_relay_enabled="yes"
+    echo "[WARN] Relay frontal Go2 omitido: /frontvideostream observado usa H.264 CDR y el relay JPEG heredado no es valido."
+    echo "[INFO] La D455 orbital y el flujo de voz read-only continuan; valida primero el decoder H.264 contra el rosbag privado."
   fi
   if is_true "${TFG_PRIMARY_CAMERA_CALIBRATION_VALIDATED:-0}"; then
     primary_camera_calibration_state="validated_pending_integrity_check"
@@ -628,6 +633,50 @@ start_primary_camera() {
   echo "[PASS] D455 orbital: RGB, depth alineado, CameraInfo y latencia validados."
 }
 
+start_validated_orbital_tf() {
+  if [[ "$primary_camera_calibration_state" != "validated_map_rgbd" ]]; then
+    echo "[INFO] TF orbital omitido: se mantiene inventario 2D read-only sin extrinsecos aceptados."
+    return 0
+  fi
+  if [[ "$primary_camera_calibration_tf_autostart" != "yes" ]]; then
+    echo "[WARN] TF orbital validado no iniciado por TFG_PRIMARY_CAMERA_CALIBRATION_TF_AUTOSTART=0." >&2
+    return 0
+  fi
+
+  local max_age_days
+  max_age_days="$("$python_bin" - "$primary_camera_calibration_max_age_seconds" <<'PY'
+from __future__ import annotations
+
+import sys
+
+seconds = int(sys.argv[1])
+if seconds <= 0:
+    raise SystemExit("invalid calibration maximum age")
+print(f"{seconds / 86400.0:.12g}")
+PY
+  )" || {
+    echo "[FAIL] No se pudo convertir la vigencia de calibracion para el TF orbital." >&2
+    return 1
+  }
+
+  echo "[TFG] Publicando solo TF estatico validado $primary_camera_frame <- map..."
+  nohup setsid env \
+    "PYTHONPATH=$repo_root/ros2_ws/src/bridges/perception_bridge${PYTHONPATH:+:$PYTHONPATH}" \
+    "$python_bin" "$repo_root/tools/publish_orbital_calibration_tf.py" \
+      --calibration "$primary_camera_calibration_path" \
+      --expect-sha256 "$primary_camera_calibration_sha256" \
+      --max-age-days "$max_age_days" \
+    >"$log_dir/orbital_calibration_tf.log" 2>&1 &
+  local tf_pid="$!"
+  printf 'ORBITAL_CALIBRATION_TF_PID=%s\n' "$tf_pid" >>"$log_dir/pids.env"
+  sleep 1
+  if ! kill -0 "$tf_pid" >/dev/null 2>&1; then
+    echo "[FAIL] El publicador TF orbital termino durante el arranque; revisa $log_dir/orbital_calibration_tf.log" >&2
+    return 1
+  fi
+  echo "[PASS] TF orbital no actuante activo; YOLO puede validar map->camera sin habilitar metas."
+}
+
 echo
 echo "[TFG] Go2 laboratorio seguro: voz + observabilidad"
 echo "[TFG] Repo: $repo_root"
@@ -668,6 +717,7 @@ export VOICE_GATEWAY_DIAGNOSTICS_ROOT="$repo_root/var/diagnostics"
 export TFG_REPO_ROOT="$repo_root"
 require_primary_camera_driver
 start_primary_camera
+start_validated_orbital_tf
 if [[ -z "${VOICE_GATEWAY_TTS_BACKEND:-}" ]]; then
   if [[ -s "$repo_root/.deps/piper/voices/es_ES-davefx-medium.onnx" ]]; then
     export VOICE_GATEWAY_TTS_BACKEND="piper"
@@ -749,7 +799,7 @@ if [[ "$go2_relay_enabled" == "yes" ]]; then
     echo "[WARN] Relay Go2 diagnostico no disponible; la vision primaria externa sigue activa." >&2
   fi
 else
-  echo "[TFG] Relay de camara Go2 omitido; activar solo diagnostico con TFG_GO2_FRONT_VIDEO_RELAY_ENABLE=1."
+  echo "[TFG] Relay de camara Go2 omitido hasta validar el decoder H.264 en replay aislado."
 fi
 
 profile="hw-release"

@@ -100,6 +100,7 @@ expected_regex_for_pid_name() {
     GO2_RVIZ_PID) printf '%s' 'go2_rviz_observability\.sh|(^|[ /])rviz2([ ]|$)' ;;
     GO2_FRONT_VIDEO_RELAY_PID) printf '%s' 'go2_front_video_relay' ;;
     ORBITAL_REALSENSE_PID) printf '%s' 'orbital_realsense_adapter\.sh|rs_launch\.py|realsense2_camera_node' ;;
+    ORBITAL_CALIBRATION_TF_PID) printf '%s' 'publish_orbital_calibration_tf\.py|orbital_calibration_tf_publisher' ;;
     YOLO26_PERCEPTION_PID) printf '%s' 'perception_bridge\.launch\.py|yolo26_perception_node' ;;
     *) return 1 ;;
   esac
