@@ -37,8 +37,8 @@ def test_mask_matches_geofence_and_hazard(tmp_path: Path) -> None:
     pixels, summary = _load_mask(tmp_path)
 
     # Dentro del geofence => libre (estaciones y zona segura navegables).
-    assert _pixel(pixels, 0.0, 0.0, summary) == gen.FREE
-    assert _pixel(pixels, -2.0, -0.5, summary) == gen.FREE  # zona segura
+    assert _pixel(pixels, 0.6, 0.6, summary) == gen.FREE  # zona segura
+    assert _pixel(pixels, -1.4, -0.4, summary) == gen.FREE  # acceso seguro oeste
     assert _pixel(pixels, 1.0, 2.0, summary) == gen.FREE  # inspeccion
     assert (
         _pixel(pixels, 1.85, -1.35, summary) == gen.FREE

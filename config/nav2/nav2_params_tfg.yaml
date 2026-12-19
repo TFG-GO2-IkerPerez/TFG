@@ -124,11 +124,11 @@ controller_server:
     # Progress checker parameters
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
-      # Coherente con collision_monitor: en zonas de slowdown /cmd_vel_safe puede
-      # bajar al 30%, asi que el checker no debe abortar una maniobra lenta pero
-      # segura en objetos/pasillos del mapa semantico.
-      required_movement_radius: 0.12
-      movement_time_allowance: 35.0
+      # En slowdown /cmd_vel_safe puede bajar al 30%. Ocho centimetros siguen
+      # siendo progreso observable, mientras que 12 s acotan una ruta bloqueada
+      # sin abortar giros o aproximaciones lentas y seguras.
+      required_movement_radius: 0.08
+      movement_time_allowance: 12.0
     # Goal checker parameters
     #precise_goal_checker:
     #  plugin: "nav2_controller::SimpleGoalChecker"

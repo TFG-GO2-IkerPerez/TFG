@@ -232,6 +232,7 @@ def test_semantic_zones_are_destinations_not_manipulable_objects(
     assert safe_inspection["object_class"] == "safe_zone"
     assert safe_inspection["blocked"] is False
     assert safe_inspection["candidate_action"] == "inspect"
+    # A semantic zone is observed read-only; object inspection remains distinct.
     assert safe_inspection["command"]["action"] == "take_snapshot"
 
 
@@ -311,7 +312,7 @@ def test_tool_object_is_inspection_first_and_contact_blocked(
     inspect = dialogue(client, "robot, inspecciona la herramienta", "tool-flow")
     assert inspect["object_class"] == "tool"
     assert inspect["formal_state"] == "confirming_action"
-    assert inspect["command"]["action"] == "take_snapshot"
+    assert inspect["command"]["action"] == "inspect"
     assert inspect["semantic_frame"]["perception_required"] is True
     assert inspect["semantic_frame"]["contact_required"] is False
 
@@ -334,7 +335,7 @@ def test_spillable_cup_blocks_push_but_allows_snapshot_inspection(
     inspect = dialogue(client, "robot, inspecciona el vaso rojo", "cup-flow")
     assert inspect["object_class"] == "cup"
     assert inspect["formal_state"] == "confirming_action"
-    assert inspect["command"]["action"] == "take_snapshot"
+    assert inspect["command"]["action"] == "inspect"
     assert inspect["semantic_frame"]["perception_required"] is True
     assert inspect["semantic_frame"]["contact_required"] is False
 
@@ -357,7 +358,7 @@ def test_tray_is_unstable_load_until_d1_validation(
     inspect = dialogue(client, "robot, inspecciona la bandeja", "tray-flow")
     assert inspect["object_class"] == "tray"
     assert inspect["formal_state"] == "confirming_action"
-    assert inspect["command"]["action"] == "take_snapshot"
+    assert inspect["command"]["action"] == "inspect"
 
 
 def test_cone_is_simple_reference_object_not_pushable(
@@ -369,7 +370,7 @@ def test_cone_is_simple_reference_object_not_pushable(
     inspect = dialogue(client, "robot, inspecciona el cono naranja", "cone-flow")
     assert inspect["object_class"] == "cone"
     assert inspect["formal_state"] == "confirming_action"
-    assert inspect["command"]["action"] == "take_snapshot"
+    assert inspect["command"]["action"] == "inspect"
     assert "ask_for_marker" in inspect["object_allowed_actions"]
 
     push = dialogue(client, "robot, empuja el cono", "cone-flow")

@@ -10,6 +10,25 @@ maps.
 The external orbital camera is the primary simulated view. The mock Go2 camera
 is auxiliary. The default scene does not require a 360 degree base turn.
 
+The catalog is geometric ground truth for deterministic simulation, not the
+output of the YOLO detector. The orbital YOLO observer processes real rendered
+frames and publishes 2D observations separately; HRI movement keeps using
+validated local geometry and Safety gates.
+
+## Geometric Roles
+
+Canonical station and object approach poses live in
+`intent_parser/reference_catalog.py` and are shared by the parser, mock runtime,
+world generator, and contract tests.
+
+- `floor_goal` entities such as `checkpoint_32`, `yellow_target`, markers, and
+  painted zones have no collision. The robot may stand on them.
+- `physical_obstacle` entities such as walls, furniture, panels, boxes,
+  bottles, and chairs retain collision and must be routed around.
+
+A visible station fixture may be placed beside its floor goal. The goal is
+traversable; the physical fixture is not.
+
 ## Available Classes
 
 The local YOLO lab dataset declares these nine classes:

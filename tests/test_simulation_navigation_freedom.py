@@ -76,6 +76,102 @@ def test_failed_contact_approach_recovers_through_remaining_navigation_goal() ->
     assert all(phase != "failed" for phase, _message, _extra in states)
 
 
+def test_interaction_navigation_budget_stops_all_retries(monkeypatch) -> None:
+    failed_at: list[float] = []
+    sent: list[dict[str, object]] = []
+    subject = SimpleNamespace(
+        pending_task={
+            "action": "grasp_object",
+            "target_name": "bottle_green",
+            "approach_goals": [{"x_m": 0.4, "y_m": 0.8}],
+            "navigation_attempt": 2,
+            "navigation_deadline": 9.0,
+        },
+        _fail_interaction_navigation_budget=lambda *, now: failed_at.append(now),
+        _send_nav_goal=sent.append,
+    )
+    monkeypatch.setattr(sim_adapter.time, "monotonic", lambda: 10.0)
+
+    handled = sim_adapter.TurtleBotHriAdapter._retry_interaction_navigation(
+        subject, "timeout"
+    )
+
+    assert handled is True
+    assert failed_at == [10.0]
+    assert sent == []
+
+
+def test_interaction_navigation_budget_failure_releases_runtime() -> None:
+    class CancelableGoal:
+        def __init__(self) -> None:
+            self.cancel_calls = 0
+
+        def cancel_goal_async(self) -> None:
+            self.cancel_calls += 1
+
+    goal = CancelableGoal()
+    states: list[tuple[str, str, dict[str, object]]] = []
+    recoveries: list[dict[str, object]] = []
+
+    def begin_forced_home_recovery(**kwargs: object) -> bool:
+        recoveries.append(dict(kwargs))
+        return True
+
+    subject = SimpleNamespace(
+        pending_task={
+            "action": "grasp_object",
+            "target_name": "bottle_green",
+        },
+        active_nav_goal=goal,
+        nav_generation=4,
+        nav_goal_deadline=120.0,
+        nav_request_pending=True,
+        nav_request_generation=4,
+        deferred_nav_goal={"x_m": 1.0, "y_m": 1.0},
+        nav_cancel_pending=False,
+        nav_cancel_deadline=0.0,
+        nav_cancel_timeout_s=2.0,
+        nav_queue=[{"x_m": 2.0, "y_m": 2.0}],
+        interaction_approach={"active": True},
+        nav_dwell_until=20.0,
+        nav_dwell_time_s=2.0,
+        nav_route_name="interaction",
+        guided_route_active=False,
+        status={},
+        _request_nav_cancel=lambda active, **_kwargs: (
+            active.cancel_goal_async() is None
+        ),
+        _publish_zero_twist=lambda: None,
+        _clear_recovery=lambda: None,
+        _cancel_interaction_animation=lambda: None,
+        _begin_forced_home_recovery=begin_forced_home_recovery,
+        _set_action_state=_state_recorder(states),
+        _publish_status=lambda: None,
+    )
+
+    sim_adapter.TurtleBotHriAdapter._fail_interaction_navigation_budget(
+        subject, now=50.0
+    )
+
+    assert goal.cancel_calls == 1
+    assert subject.nav_generation == 5
+    assert subject.nav_cancel_pending is False
+    assert subject.nav_cancel_deadline == 0.0
+    assert subject.pending_task is None
+    assert subject.interaction_approach is None
+    assert subject.active_nav_goal is None
+    assert subject.deferred_nav_goal is None
+    assert subject.nav_queue == []
+    assert states == []
+    assert recoveries == [
+        {
+            "failed_action": "grasp_object",
+            "reason": subject.status["last_message"],
+            "nav2_status": "interaction_timeout",
+        }
+    ]
+
+
 def test_start_interaction_retains_alternate_goals_for_nav2_retry() -> None:
     sent: list[dict[str, object]] = []
     primary = {"x_m": 0.6, "y_m": 0.0, "yaw_deg": 180.0}
@@ -132,9 +228,12 @@ def test_visible_completion_clears_workflow_for_the_next_action(monkeypatch) -> 
         status={"mode": "simulated_interaction"},
         gazebo_entity_updates={"available": True},
         button_depression_m=0.0,
+        guided_route_active=False,
+        guided_continue_pending=False,
         _sync_gazebo_object=lambda _key: None,
         _sync_gazebo_button_plunger=lambda _key: None,
         _publish_discovery_inventory=lambda **_kwargs: None,
+        _publish_orbital_perception=lambda: None,
         _complete_action=completed.append,
         _publish_dynamic_outputs=lambda: None,
         _publish_status=lambda: None,

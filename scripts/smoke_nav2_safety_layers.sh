@@ -12,6 +12,9 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/simulation_catalog.sh"
+read -r safe_zone_x safe_zone_y < <(tfg_sim_station_xy "$repo_root" safe_zone)
 
 # Preambulo ROS canonico (identico a smoke_voice_nav2_motion.sh): mismo
 # dominio, mismo RMW y MISMO transporte CycloneDDS que el stack de demo.
@@ -72,7 +75,9 @@ wait_active() {
 # 1. collision_monitor activo => ha creado el publicador de /cmd_vel_safe.
 if ! wait_active /collision_monitor; then
   echo "[FAIL] collision_monitor no esta active: la cadena fail-closed no esta cerrada." >&2
-  [[ -f "$latest_run/collision_monitor.log" ]] && tail -15 "$latest_run/collision_monitor.log" >&2 || true
+  if [[ -f "$latest_run/collision_monitor.log" ]]; then
+    tail -15 "$latest_run/collision_monitor.log" >&2
+  fi
   exit 1
 fi
 echo "[PASS] collision_monitor active: publica la salida filtrada /cmd_vel_safe."
@@ -83,15 +88,15 @@ if [[ ! -f "$gazebo_log" ]]; then
   exit 1
 fi
 if ! grep -q "Subscribed to \[/cmd_vel_safe\]" "$gazebo_log"; then
-  echo "[FAIL] turtlebot3_diff_drive NO declaro suscripcion a /cmd_vel_safe en Gazebo." >&2
+  echo "[FAIL] El plugin diferencial interno turtlebot3_diff_drive del perfil simulado no declaro suscripcion a /cmd_vel_safe en Gazebo." >&2
   { grep -i "Subscribed to" "$gazebo_log" || true; } | tail -5 >&2 || true
   exit 1
 fi
 if grep -q "Subscribed to \[/cmd_vel\]" "$gazebo_log"; then
-  echo "[FAIL] turtlebot3_diff_drive se suscribio a /cmd_vel directo (no fail-closed)." >&2
+  echo "[FAIL] El plugin diferencial interno turtlebot3_diff_drive del perfil simulado se suscribio a /cmd_vel directo (no fail-closed)." >&2
   exit 1
 fi
-echo "[PASS] turtlebot3_diff_drive escucha SOLO /cmd_vel_safe (Gazebo log); /cmd_vel sin consumo directo."
+echo "[PASS] El plugin diferencial interno turtlebot3_diff_drive del perfil simulado escucha SOLO /cmd_vel_safe; /cmd_vel no tiene consumo directo."
 
 # 3. Keepout: ambos servidores del filtro activos.
 for node in /keepout_mask_server /costmap_filter_info_server; do
@@ -119,8 +124,8 @@ if ! grep -qi "aborted\|rejected" <<< "$out_result"; then
 fi
 echo "[PASS] Keepout de Nav2 rechaza un goal fuera del geofence (misma frontera que la capa HRI)."
 
-echo "[TFG] Goal directo a zona segura (-2.0, -0.5) por la cadena cmd_vel_safe..."
-safe_result="$(send_goal -2.0 -0.5 120 || true)"
+echo "[TFG] Goal directo a zona segura ($safe_zone_x, $safe_zone_y) por la cadena cmd_vel_safe..."
+safe_result="$(send_goal "$safe_zone_x" "$safe_zone_y" 120 || true)"
 echo "$safe_result"
 if ! grep -qi "succeeded" <<< "$safe_result"; then
   echo "[FAIL] La navegacion a zona segura no se completo por cmd_vel_safe." >&2

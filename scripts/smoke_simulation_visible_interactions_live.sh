@@ -100,6 +100,8 @@ from std_msgs.msg import String
 
 BASE = f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}"
 EXPECTED_SCENARIO = os.environ.get("TFG_VISIBLE_INTERACTIONS_EXPECTED_SCENARIO", "").strip()
+ROBOT_PROFILE = os.environ.get("TFG_SIM_ROBOT_PROFILE", "").strip()
+ROBOT_ENTITY = os.environ.get("TFG_SIM_GAZEBO_MODEL_NAME", "tfg_go2").strip()
 TERMINAL = {"completed", "failed", "blocked", "canceled", "emergency_stopped"}
 POLL_S = 0.10
 
@@ -137,6 +139,9 @@ class Pose:
     x: float
     y: float
     z: float
+    roll: float
+    pitch: float
+    yaw: float
 
 
 class LiveRosProbe(Node):
@@ -187,6 +192,29 @@ class LiveRosProbe(Node):
             1.0 - 2.0 * (q.y * q.y + q.z * q.z),
         )
 
+    def odometry_is_finite(self) -> bool:
+        require(self._odom is not None, "No hay odometria disponible.")
+        pose = self._odom.pose.pose
+        twist = self._odom.twist.twist
+        return all(
+            math.isfinite(value)
+            for value in (
+                pose.position.x,
+                pose.position.y,
+                pose.position.z,
+                pose.orientation.x,
+                pose.orientation.y,
+                pose.orientation.z,
+                pose.orientation.w,
+                twist.linear.x,
+                twist.linear.y,
+                twist.linear.z,
+                twist.angular.x,
+                twist.angular.y,
+                twist.angular.z,
+            )
+        )
+
     def pose(self, entity: str) -> Pose:
         request = GetEntityState.Request()
         request.name = entity
@@ -198,8 +226,31 @@ class LiveRosProbe(Node):
         )
         response = future.result()
         require(response is not None and response.success, f"Gazebo no devolvio {entity}.")
-        point = response.state.pose.position
-        return Pose(float(point.x), float(point.y), float(point.z))
+        entity_pose = response.state.pose
+        point = entity_pose.position
+        q = entity_pose.orientation
+        roll = math.atan2(
+            2.0 * (q.w * q.x + q.y * q.z),
+            1.0 - 2.0 * (q.x * q.x + q.y * q.y),
+        )
+        sin_pitch = 2.0 * (q.w * q.y - q.z * q.x)
+        pitch = (
+            math.copysign(math.pi / 2.0, sin_pitch)
+            if abs(sin_pitch) >= 1.0
+            else math.asin(sin_pitch)
+        )
+        yaw = math.atan2(
+            2.0 * (q.w * q.z + q.x * q.y),
+            1.0 - 2.0 * (q.y * q.y + q.z * q.z),
+        )
+        return Pose(
+            float(point.x),
+            float(point.y),
+            float(point.z),
+            roll,
+            pitch,
+            yaw,
+        )
 
 
 def yaw_distance(first: float, second: float) -> float:
@@ -329,6 +380,40 @@ def main() -> None:
     probe = LiveRosProbe()
     try:
         probe.wait_ready()
+        require(
+            probe.odometry_is_finite(),
+            "La odometria contiene NaN o infinitos; la simulacion no es estable.",
+        )
+        if ROBOT_PROFILE == "go2_visual":
+            robot_pose = probe.pose(ROBOT_ENTITY)
+            require(
+                all(
+                    math.isfinite(value)
+                    for value in (
+                        robot_pose.x,
+                        robot_pose.y,
+                        robot_pose.z,
+                        robot_pose.roll,
+                        robot_pose.pitch,
+                        robot_pose.yaw,
+                    )
+                ),
+                f"La pose Gazebo de {ROBOT_ENTITY} no es finita: {robot_pose}",
+            )
+            maximum_tilt = math.radians(3.0)
+            require(
+                abs(robot_pose.roll) <= maximum_tilt
+                and abs(robot_pose.pitch) <= maximum_tilt,
+                f"{ROBOT_ENTITY} no reposa nivelado: "
+                f"roll={math.degrees(robot_pose.roll):.2f} deg, "
+                f"pitch={math.degrees(robot_pose.pitch):.2f} deg.",
+            )
+            print(
+                f"[PASS] {ROBOT_ENTITY} nivelado: "
+                f"roll={math.degrees(robot_pose.roll):.2f} deg, "
+                f"pitch={math.degrees(robot_pose.pitch):.2f} deg; odometria finita.",
+                flush=True,
+            )
         inventory = request_json("/api/perception/inventory").get("inventory")
         require(isinstance(inventory, dict), "No hay inventario orbital disponible.")
         require(
@@ -397,7 +482,11 @@ def main() -> None:
                 return
             current = probe.pose("tfg_object_button_red_plunger")
             maximum_plunger_delta = max(
-                maximum_plunger_delta, abs(current.y - plunger_before.y)
+                maximum_plunger_delta,
+                math.dist(
+                    (current.x, current.y, current.z),
+                    (plunger_before.x, plunger_before.y, plunger_before.z),
+                ),
             )
 
         submit_and_complete(

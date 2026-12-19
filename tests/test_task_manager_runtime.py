@@ -108,8 +108,8 @@ def test_default_runtime_tracks_navigation_and_vision(tmp_path: Path) -> None:
     assert nav_outcome.executed is True
     assert nav_outcome.execution["adapter_hint"] == "nav2/NavigateToPose"
     assert snapshot_outcome.executed is True
-    assert snapshot_outcome.execution["vision_state"]["external_snapshots"] == 1
-    assert snapshot_outcome.execution["vision_state"]["front_snapshots"] == 0
+    assert snapshot_outcome.execution["vision_state"]["external_snapshots"] == 0
+    assert snapshot_outcome.execution["vision_state"]["front_snapshots"] == 1
 
 
 def test_default_runtime_tracks_mock_pick_workflow(tmp_path: Path) -> None:

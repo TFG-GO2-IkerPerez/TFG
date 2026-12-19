@@ -62,7 +62,7 @@ def test_discovery_invalidation_publishes_empty_unusable_revision() -> None:
 
 
 def test_discovery_failure_states_stay_unusable() -> None:
-    for scan_state in ("failed", "canceled"):
+    for scan_state in ("failed", "canceled", "camera_unavailable"):
         inventory = invalidated_discovery_inventory_for_scenario(
             "lab_discovery",
             updated_at=f"2026-07-15T10:00:0{len(scan_state)}.000001+00:00",

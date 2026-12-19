@@ -81,19 +81,30 @@ def _position_label(item: dict[str, Any]) -> str | None:
         return None
     if abs(bearing) <= 25.0:
         return "delante"
+    if abs(bearing) >= 155.0:
+        return "detras de mi"
     if bearing > 0.0:
         return "a la izquierda"
     return "a la derecha"
 
 
 _CLASS_LABELS = {
+    "backpack": "mochila",
     "ball": "pelota",
     "bottle": "botella",
     "box": "caja",
     "cube": "cubo",
     "button": "boton",
+    "chair": "silla",
     "cone": "cono",
+    "cup": "taza",
+    "inspection_zone": "zona de inspeccion",
     "marker": "marcador",
+    "obstacle": "obstaculo",
+    "person": "persona",
+    "soft_object": "objeto blando",
+    "tool": "herramienta",
+    "tray": "bandeja",
     "charging_station": "estacion de carga",
     "safe_zone": "zona segura",
 }
@@ -109,13 +120,48 @@ _COLOR_LABELS = {
     "gray": "gris",
 }
 
-_FEMININE_CLASSES = {"ball", "bottle", "box", "charging_station", "safe_zone"}
+_FEMININE_CLASSES = {
+    "backpack",
+    "ball",
+    "bottle",
+    "box",
+    "chair",
+    "charging_station",
+    "cup",
+    "person",
+    "safe_zone",
+    "tool",
+    "tray",
+}
 _FEMININE_COLOR_LABELS = {
     "red": "roja",
     "yellow": "amarilla",
     "white": "blanca",
     "black": "negra",
 }
+
+
+def _natural_identifier_label(value: object) -> str:
+    clean = re.sub(r"[_-]+\d+$", "", str(value or "").strip())
+    clean = re.sub(
+        r"^(?:discovery|semantic|simulation|sim|mock)[_-]+",
+        "",
+        clean,
+        flags=re.IGNORECASE,
+    )
+    normalized = clean.replace("_", " ").replace("-", " ").strip().lower()
+    tokens = normalized.split()
+    object_class = next((token for token in tokens if token in _CLASS_LABELS), None)
+    color = next((token for token in tokens if token in _COLOR_LABELS), None)
+    if object_class:
+        class_label = _CLASS_LABELS[object_class]
+        color_label = (
+            _FEMININE_COLOR_LABELS.get(color)
+            if object_class in _FEMININE_CLASSES
+            else None
+        ) or _COLOR_LABELS.get(color or "", "")
+        return f"{class_label} {color_label}".strip()
+    return _CLASS_LABELS.get(normalized, normalized) or "objeto"
 
 
 def human_object_label(item: dict[str, Any]) -> str:
@@ -139,11 +185,10 @@ def human_object_label(item: dict[str, Any]) -> str:
         # Catalog labels may append an affordance explanation after a dash.
         label = re.split(r"\s+-\s+", raw_label, maxsplit=1)[0].strip()
         if label:
-            return label.lower()
+            return _natural_identifier_label(label)
 
     object_id = str(item.get("object_id") or item.get("name") or "objeto").strip()
-    clean_id = re.sub(r"[_-]+\d+$", "", object_id)
-    return clean_id.replace("_", " ").replace("-", " ").strip().lower() or "objeto"
+    return _natural_identifier_label(object_id)
 
 
 def describe_detection(item: dict[str, Any]) -> str:

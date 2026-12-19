@@ -9,6 +9,10 @@ def _read(relative_path: str) -> str:
     return (REPO_ROOT / relative_path).read_text(encoding="utf-8")
 
 
+def _compact_shell(source: str) -> str:
+    return " ".join(source.replace("\\\n", " ").split())
+
+
 def test_cleanup_help_flags_are_side_effect_free(tmp_path: Path) -> None:
     for relative_path in (
         "scripts/clean_repo.sh",
@@ -164,6 +168,8 @@ def test_simulation_clients_reuse_the_active_runtime_dds_contract() -> None:
     assert 'runtime_env="$log_dir/runtime.env"' in launcher
     assert "TFG_SIM_ROS_LOCALHOST_ONLY:-1" in launcher
     assert "TFG_SIM_CYCLONEDDS_URI=%q" in launcher
+    assert 'export ROS_LOCALHOST_ONLY="1"' in launcher
+    assert "La simulacion no acepta configuraciones DDS externas" in launcher
     assert "TFG_ACTIVE_SIMULATION_ENV" in helper
     assert "var/voice_nav2_demo/latest/runtime.env" in helper
     for script in (
@@ -176,6 +182,15 @@ def test_simulation_clients_reuse_the_active_runtime_dds_contract() -> None:
         "scripts/smoke_hri_guided_routes.sh",
     ):
         assert "source_active_simulation_env.sh" in _read(script), script
+
+
+def test_voice_nav2_contract_checks_public_destination_labels() -> None:
+    content = _read("scripts/smoke_voice_nav2_contract.sh")
+
+    assert '"Estacion 23 - Inspeccion critica"' in content
+    assert '"Zona Segura / Inicio"' in content
+    assert '"inspection_station"' not in content
+    assert '"safe_zone"' not in content
 
 
 def test_simulation_launcher_uses_a_writable_host_snapshot_directory() -> None:
@@ -214,6 +229,12 @@ def test_stop_script_bounds_ros2_daemon_cleanup() -> None:
     assert "tfg_stop_ros2_cli_daemon" in content
     assert "protect_ancestor_chain" in content
     assert "is_safe_owned_pid" in content
+    assert "process_has_repo_marker" in content
+    assert 'grep -Fxq "TFG_REPO_ROOT=$repo_root"' in content
+    assert "is_safe_repo_runtime_pid" in content
+    assert '"(^|[ /])gzclient([ ]|$)"' in content
+    assert '"(^|[ /])voice_orchestrator([ ]|$)"' in content
+    assert "controller_server|lifecycle_manager|map_server|planner_server" in content
     assert "stat -c '%u'" in content
     assert 'kill -"$signal_name" -- "-$pid"' in content
     assert "pkill -TERM -f" not in content
@@ -558,14 +579,17 @@ def test_action_catalog_uses_authoritative_orbital_inventory_for_object_action()
     None
 ):
     content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+    compact = _compact_shell(content)
 
     fixture = content.index("require_catalog_perception_object()")
     fixture_call = content.index("require_catalog_perception_object\n")
-    visual_action = content.index(
-        'submit_expected "find_visual_target" "robot, busca la pelota naranja"'
+    visual_action = compact.index(
+        'submit_expected "find_visual_target" '
+        '"robot, busca la pelota naranja" completed 120'
     )
 
-    assert fixture < fixture_call < visual_action
+    assert fixture < fixture_call
+    assert visual_action > compact.index("require_catalog_perception_object")
     assert 'item.get("object_class") == "ball"' in content
     assert 'item.get("color") == "orange"' in content
     assert 'target.get("motion_target_ready") is True' in content
@@ -574,18 +598,164 @@ def test_action_catalog_uses_authoritative_orbital_inventory_for_object_action()
     assert '"ros2",\n        "topic",\n        "pub"' not in content
 
 
-def test_action_catalog_validates_orbital_refresh_without_base_rotation() -> None:
+def test_action_catalog_starts_exploration_from_orbital_inventory() -> None:
     content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
 
-    assert 'wait_status_contains \'"route_name": "orbital_refresh"\'' in content
-    assert "wait_status_contains '\"route_remaining\": 0'" in content
+    assert "wait_status_contains 'Punto 32 - Checkpoint conocido'" in content
+    assert 'wait_status_contains \'"location_name": "checkpoint_32"\'' not in content
+    assert 'wait_status_contains \'"route_name": "exploration"\'' in content
     assert 'wait_status_contains \'"scan_state": "orbital_live"\'' in content
     assert 'wait_status_contains \'"primary_camera": "external_orbital"\'' in content
     assert (
         "wait_status_contains '\"base_rotation_required_for_inventory\": false'"
         in content
     )
-    assert 'wait_status_contains \'"route_name": "exploration"\'' not in content
+    assert 'wait_status_contains \'"route_name": "orbital_refresh"\'' not in content
+
+
+def test_action_catalog_releases_payload_and_restores_safe_start() -> None:
+    content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+    compact = _compact_shell(content)
+
+    pick = compact.index(
+        'submit_expected "pick_marker_object" '
+        '"robot, recoge la muestra del marcador aruco 23" completed 120'
+    )
+    held = compact.index('wait_status_contains \'"held_object": "sample_23"\' 90')
+    release = compact.index(
+        'submit_expected "gripper_open" "robot, abre pinza" completed 60'
+    )
+    released = compact.index("wait_status_contains '\"held_object\": null' 45")
+    home = compact.index(
+        'submit_expected "return_home" "robot, vuelve a casa" completed 120'
+    )
+    safe = compact.index(
+        'wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120',
+        home,
+    )
+
+    assert pick < held < release < released < home < safe
+
+
+def test_action_catalog_serializes_physical_navigation_before_recovery() -> None:
+    content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+    compact = _compact_shell(content)
+
+    assert "/api/runtime/events-snapshot?last_id=" in content
+    assert 'state.get("can_accept_normal_command") is not True' in content
+    for command in (
+        'submit_expected "move_forward" "robot, avanza medio metro" completed 60',
+        'submit_expected "move_backward" "robot, retrocede medio metro" completed 60',
+        'submit_expected "turn_left" "robot, gira izquierda 45 grados" completed 60',
+        'submit_expected "turn_right" "robot, gira derecha 45 grados" completed 60',
+        'submit_expected "go_to_pose" "robot, ve al punto 32" completed 120',
+        'submit_expected "return_home" "robot, vuelve al origen" completed 120',
+        'submit_expected "go_to_charging_station" "robot, ve a la estacion de carga" completed 120',
+        'submit_expected "inspect_hazard_zone" "robot, inspecciona el vertido peligroso" completed 120',
+        'submit_expected "find_visual_target" "robot, busca la pelota naranja" completed 120',
+        'submit_expected "approach_marker" "robot, acercate al marcador aruco 23" completed 120',
+        'submit_expected "inspect_marker" "robot, inspecciona el marcador aruco 23" completed 120',
+        'submit_expected "pick_marker_object" "robot, recoge la muestra del marcador aruco 23" completed 120',
+        'submit_expected "take_snapshot" "robot, captura camara externa" completed 60',
+        'submit_expected "arm_ready" "robot, prepara brazo" completed 60',
+        'submit_expected "gripper_open" "robot, abre pinza" completed 60',
+        'submit_expected "gripper_close" "robot, cierra pinza" completed 60',
+        'submit_expected "arm_stow" "robot, recoge brazo" completed 60',
+    ):
+        assert command in compact
+
+    point = compact.index(
+        'submit_expected "go_to_pose" "robot, ve al punto 32" completed 120'
+    )
+    home = compact.index(
+        'submit_expected "return_home" "robot, vuelve al origen" completed 120',
+        point,
+    )
+    assert point < home
+
+
+def test_action_catalog_only_preempts_deliberate_route_handoffs_and_stops() -> None:
+    content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+    compact = _compact_shell(content)
+
+    assert '"allow_preempt": os.environ["ALLOW_PREEMPT"] == "1"' in content
+    assert (
+        'submit_expected "patrol_route" '
+        '"robot, patrulla la ruta de inspeccion" started 30'
+    ) in compact
+    assert (
+        'submit_expected "patrol_hazardous_zones" '
+        '"robot, patrulla las zonas peligrosas" started 30 1'
+    ) in compact
+    assert (
+        'submit_expected "explore_environment" '
+        '"robot, explora el laboratorio" started 30 1'
+    ) in compact
+    assert (
+        compact.count(
+            'submit_expected "emergency_abort_to_safe_zone" '
+            '"robot, aborta emergencia a zona segura" completed 120 1'
+        )
+        == 2
+    )
+    assert 'submit_expected "stop" "robot para" none 30 1' in compact
+
+
+def test_action_catalog_binds_wait_to_a_fresh_action_id() -> None:
+    content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+
+    bind = content.index("if action_id is None:")
+    reject_missing_id = content.index("if not candidate_id or candidate_id", bind)
+    assign = content.index("action_id = candidate_id", reject_missing_id)
+    exact_match = content.index("if candidate_id != action_id:", assign)
+    assert bind < reject_missing_id < assign < exact_match
+    assert "if phase in terminal or not candidate_id" not in content
+    assert "Synchronous" in content
+
+
+def test_action_catalog_canonicalizes_start_before_relative_motion() -> None:
+    content = _read("scripts/smoke_voice_nav2_action_catalog.sh")
+    compact = _compact_shell(content)
+
+    reset = compact.index(
+        'submit_expected "return_home" "robot, vuelve al origen" completed 120'
+    )
+    safe = compact.index(
+        'wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 120',
+        reset,
+    )
+    forward = compact.index(
+        'submit_expected "move_forward" "robot, avanza medio metro" completed 60'
+    )
+    assert reset < safe < forward
+
+
+def test_motion_smoke_waits_for_terminal_runtime_before_returning() -> None:
+    content = _read("scripts/smoke_voice_nav2_motion.sh")
+
+    assert "/api/runtime/events-snapshot?last_id=" in content
+    assert 'state.get("action") != actual_action' in content
+    assert '"move_backward",' in content
+    assert '"turn_left",' in content
+    assert '"turn_right",' in content
+    assert '"allow_preempt": False' in content
+    assert "if action_id is None:" in content
+    assert "if candidate_id != action_id:" in content
+    assert 'phase != "completed"' in content
+    assert 'state.get("can_accept_normal_command") is True' in content
+
+
+def test_navigation_smokes_read_safe_zone_from_shared_catalog() -> None:
+    for path in (
+        "scripts/smoke_voice_nav2_action_catalog.sh",
+        "scripts/smoke_voice_nav2_contract.sh",
+        "scripts/smoke_voice_nav2_stress.sh",
+        "scripts/smoke_nav2_safety_layers.sh",
+    ):
+        content = _read(path)
+        assert 'source "$repo_root/scripts/lib/simulation_catalog.sh"' in content
+        assert 'tfg_sim_station_xy "$repo_root" safe_zone' in content
+        assert "wait_odom_near 0.6 0.6" not in content
 
 
 def test_stop_script_reads_proc_cmdline_without_redirection_race() -> None:
@@ -670,6 +840,16 @@ def test_compose_defaults_real_robot_capabilities_to_safe_values() -> None:
         assert assignment in content
 
 
+def test_compose_propagates_semantic_release_activation() -> None:
+    content = _read("compose/compose.yaml")
+
+    for assignment in (
+        "TFG_SEMANTIC_RELEASE_TIER: ${TFG_SEMANTIC_RELEASE_TIER:-unpromoted}",
+        "TFG_SEMANTIC_STRICT_PROMOTION: ${TFG_SEMANTIC_STRICT_PROMOTION:-0}",
+    ):
+        assert assignment in content
+
+
 def test_hw_compose_profile_is_fail_closed_and_d1_stays_disconnected() -> None:
     content = _read("compose/compose.yaml")
 
@@ -710,6 +890,31 @@ def test_go2_safe_voice_honors_no_browser_without_disabling_rviz() -> None:
     assert 'if [[ "$open_browser" == "yes" ]]; then' in content
     assert 'xdg-open "http://127.0.0.1:${port}/demo"' in content
     assert "cargando el modelo preparado; no se descarga en runtime" in content
+
+
+def test_simulation_runner_opens_only_the_canonical_control_center() -> None:
+    content = _read("scripts/run_voice_nav2_demo.sh")
+
+    assert (
+        'control_center_url="${TFG_CONTROL_CENTER_URL:-http://127.0.0.1:8010/control}"'
+        in content
+    )
+    assert 'curl -fsS --max-time 2 "$control_center_url"' in content
+    assert 'xdg-open "$control_center_url"' in content
+    assert 'xdg-open "http://127.0.0.1:${port}/demo"' not in content
+    assert "/demo no se abre automaticamente" in content
+
+
+def test_advanced_simulation_desktop_entry_routes_through_control_center() -> None:
+    content = _read("scripts/install_v2_visualizacion_desktop.sh")
+    start = content.find('write_script "00-lanzar-demo-voz-nav2.sh"')
+    end = content.find('write_script "01-abrir-panel-voz.sh"', start)
+    assert start != -1 and end != -1
+    launcher = content[start:end]
+
+    assert "./scripts/tfg_control_center.sh --host 127.0.0.1 --port 8010" in launcher
+    assert "--start-simulation --backend whisper" in launcher
+    assert "./scripts/run_voice_nav2_demo.sh" not in launcher
 
 
 def test_desktop_launchers_use_single_main_category() -> None:

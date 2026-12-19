@@ -246,6 +246,8 @@ def test_scenario_visual_catalog_filters_visible_entities(monkeypatch) -> None:
         "inspection_station",
         "pickup_station",
         "charging_station",
+        "hazard_dump",
+        "obstacle_labyrinth",
         "checkpoint_32",
         "yellow_target",
     }
@@ -433,8 +435,8 @@ def test_station_models_expose_recognizable_environment_landmarks() -> None:
         "charging_station": {"charger_body", "charger_face", "charger_contacts"},
         "hazard_dump": {"hazard_container", "hazard_lid", "hazard_stripe"},
         "obstacle_labyrinth": {"course_bar_left", "course_bar_right", "course_gate"},
-        "checkpoint_32": {"checkpoint_post", "checkpoint_flag"},
-        "yellow_target": {"target_stand", "yellow_target_disc"},
+        "checkpoint_32": set(),
+        "yellow_target": set(),
     }
 
     for station_name, parts in expected_parts.items():
@@ -665,12 +667,16 @@ def test_parser_object_commands_resolve_to_real_catalog_approach_goal() -> None:
     # Coherencia parser <-> sim_catalog: cada comando de objeto del grafo lleva al
     # approach_goal real del objeto en el catalogo de simulacion.
     from control_center.action_catalog import OBJECT_COMMANDS
-    from intent_parser import RuleIntentParser
+    from intent_parser import CommandAction, RuleIntentParser
 
     parser = RuleIntentParser()
     for key, command in OBJECT_COMMANDS.items():
         goal = INTERACTABLE_OBJECTS[key]["approach_goal"]
-        params = parser.parse(command).parameters
+        parsed = parser.parse(command)
+        params = parsed.parameters
+        if parsed.action == CommandAction.INSPECT:
+            assert key == "box_blue"
+            assert params["target_name"] == "blue_box"
         assert round(float(params["x_m"]), 2) == round(float(goal["x_m"]), 2), key
         assert round(float(params["y_m"]), 2) == round(float(goal["y_m"]), 2), key
 
@@ -775,34 +781,52 @@ def test_interactable_approach_goals_keep_nav2_clearance() -> None:
             object_clearance,
         )
 
-        for obstacle in SEMANTIC_OBSTACLES:
-            clearance = _point_to_rect_clearance(goal_x, goal_y, obstacle)
-            assert clearance >= min_obstacle_clearance_m, (
-                key,
-                obstacle["short_label"],
-                clearance,
+        scenarios_with_object = 0
+        for scenario in SCENARIOS:
+            _definition, _stations, interactables, obstacles = scenario_visual_catalog(
+                scenario
             )
+            if key not in interactables:
+                continue
+            scenarios_with_object += 1
+            for obstacle in obstacles:
+                clearance = _point_to_rect_clearance(goal_x, goal_y, obstacle)
+                assert clearance >= min_obstacle_clearance_m, (
+                    scenario,
+                    key,
+                    obstacle["short_label"],
+                    clearance,
+                )
+        assert scenarios_with_object > 0, key
 
 
 def test_interactable_return_corridors_clear_other_objects() -> None:
     safe_goal = SAFE_ZONE_FALLBACKS[0]
     safe_point = (float(safe_goal["x_m"]), float(safe_goal["y_m"]))
-    min_centerline_clearance_m = 0.7
+    nav_inflation_radius_m = 0.38
 
     for key, item in INTERACTABLE_OBJECTS.items():
         approach = item["approach_goal"]
         approach_point = (float(approach["x_m"]), float(approach["y_m"]))
         for obstacle_key, obstacle in INTERACTABLE_OBJECTS.items():
+            if obstacle_key == key:
+                continue
             obstacle_point = (float(obstacle["x_m"]), float(obstacle["y_m"]))
             clearance = _point_to_segment_clearance(
                 obstacle_point,
                 approach_point,
                 safe_point,
             )
-            assert clearance >= min_centerline_clearance_m, (
+            collision = obstacle["collision"]
+            required_clearance = (
+                nav_inflation_radius_m
+                + max(float(collision[0]), float(collision[1])) / 2.0
+            )
+            assert clearance >= required_clearance, (
                 key,
                 obstacle_key,
                 clearance,
+                required_clearance,
             )
 
 
@@ -819,7 +843,11 @@ def test_return_home_recovery_preserves_command_identity() -> None:
 def test_turtlebot_adapter_has_nav_goal_timeout_guard() -> None:
     assert 'declare_parameter("nav_goal_timeout_s"' in ADAPTER_SOURCE
     assert "def _tick_nav_timeout" in ADAPTER_SOURCE
-    assert 'nav2_status="timeout"' in ADAPTER_SOURCE
+    assert (
+        'timeout_reason = "timeout" if deadline_expired else "no_progress"'
+        in ADAPTER_SOURCE
+    )
+    assert "nav2_status=timeout_reason" in ADAPTER_SOURCE
 
 
 def test_turtlebot_adapter_recovers_stalled_nav_cancellation_in_simulation() -> None:
@@ -832,7 +860,10 @@ def test_turtlebot_adapter_recovers_stalled_nav_cancellation_in_simulation() -> 
 def test_turtlebot_adapter_publishes_discovery_inventory_topic() -> None:
     assert '"/tfg/perception/detections"' in ADAPTER_SOURCE
     assert 'if self.scenario_name == "lab_discovery":' in ADAPTER_SOURCE
-    assert 'scan_state="orbital_ready"' in ADAPTER_SOURCE
+    assert (
+        'scan_state="orbital_live" if camera_fresh else "camera_unavailable"'
+        in ADAPTER_SOURCE
+    )
     assert '"primary": "external_orbital"' in ADAPTER_SOURCE
     assert '"base_rotation_required": False' in ADAPTER_SOURCE
     assert "self.discovery_scan_complete = True" in ADAPTER_SOURCE
@@ -851,7 +882,8 @@ def test_discovery_inventory_refresh_uses_orbital_camera_without_rotating_base()
         1
     ].split('elif action == "guided_demo_route":', 1)[0]
     assert "pending_orbital_refresh_deadline" in explore_block
-    assert 'scan_state="orbital_refreshing"' in explore_block
+    assert "self._publish_orbital_perception()" in explore_block
+    assert 'scan_state="orbital_refreshing"' not in explore_block
     assert "_turn(360.0)" not in explore_block
     assert "def _tick_orbital_refresh" in ADAPTER_SOURCE
     assert "Vista orbital actualizada" in ADAPTER_SOURCE

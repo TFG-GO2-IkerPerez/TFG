@@ -12,6 +12,7 @@ import pytest
 import voice_gateway.semantic_interpreter as semantic_module
 from voice_gateway.semantic_interpreter import (
     SemanticInterpreter,
+    build_semantic_context_snapshot,
     build_local_model_request_body,
     validate_candidate_contract,
 )
@@ -58,6 +59,41 @@ def _rules_candidate(text: str, *, source: str) -> dict[str, Any]:
     candidate = SemanticInterpreter()._rules_candidate(text, language="es")
     candidate["source"] = source
     return candidate
+
+
+def _bounded_production_context() -> dict[str, Any]:
+    graph = json.loads(
+        (REPO_ROOT / "config/hri/proactive_assistant_graph.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    detections = [
+        {
+            "object_id": f"ball_orange_{index}",
+            "object_class": "ball",
+            "color": "orange",
+            "validated": True,
+            "motion_target_ready": True,
+            "x_m": float(index),
+            "y_m": 0.5,
+            "distance_m": float(index) + 0.5,
+            "bearing_deg": 3.0,
+            "approach_goal": {"x_m": float(index) - 0.4, "y_m": 0.5},
+        }
+        for index in range(14)
+    ]
+    return build_semantic_context_snapshot(
+        graph=graph,
+        inventory={"available": True, "detections": detections},
+        runtime={
+            "action": "idle",
+            "phase": "idle",
+            "can_accept_normal_command": True,
+        },
+        scan_gate={"allowed": True},
+        target_mode="SIMULATION",
+        deployment_profile="SIMULATION",
+    )
 
 
 @pytest.mark.parametrize(
@@ -264,6 +300,179 @@ def test_accepted_local_action_does_not_spend_cloud_budget(
     budget = result.provider["cloud"]["per_utterance_budget"]
     assert budget["requests_used"] == 0
     assert result.candidate["source"] == "local_model"
+
+
+@pytest.mark.parametrize(
+    ("phrase", "expected_action", "expected_parser_action"),
+    [
+        ("acorta la distancia con el balon naranja", "approach", "unknown"),
+        ("aparta con un empuje suave el balon naranja", "push", "unknown"),
+        ("inmortaliza el recipiente esmeralda", "take_snapshot", "unknown"),
+        (
+            "dirigete al punto de recarga energetica",
+            "go_to_charging_station",
+            "go_to_charging_station",
+        ),
+        ("levantar brazo", "none", "arm_ready"),
+    ],
+)
+def test_reported_natural_phrases_use_closed_rules_before_optional_models(
+    monkeypatch: pytest.MonkeyPatch,
+    phrase: str,
+    expected_action: str,
+    expected_parser_action: str,
+) -> None:
+    interpreter = SemanticInterpreter(
+        configured_backend="cloud_gemini",
+        gemini_api_key="test-key",
+        gemini_models=("gemini-test",),
+        local_endpoint="http://127.0.0.1:8080/v1/chat/completions",
+    )
+    monkeypatch.setattr(
+        interpreter,
+        "_local_model_candidate",
+        lambda *_args, **_kwargs: pytest.fail("clear rules must not call local model"),
+    )
+    monkeypatch.setattr(
+        interpreter,
+        "_cloud_gemini_candidate",
+        lambda *_args, **_kwargs: pytest.fail("clear rules must not call Gemini"),
+    )
+
+    result = interpreter.interpret(
+        phrase,
+        schema=SCHEMA,
+        semantic_context=_bounded_production_context(),
+    )
+
+    assert interpreter.parser.parse(phrase).action.value == expected_parser_action
+    assert result.provider["active_backend"] == "rules"
+    assert result.provider["local_model"]["attempted"] is False
+    assert result.provider["cloud"]["attempted"] is False
+    assert result.candidate["raw_text"] == phrase
+    assert result.candidate["requested_action"] == expected_action
+    assert result.candidate["safety"]["may_publish_ros"] is False
+    if expected_parser_action == "arm_ready":
+        assert result.candidate["ambiguity"] == "action_unsupported"
+        assert result.candidate["clarification_question"] is None
+
+
+def test_unresolved_text_escalates_local_then_cloud_with_bounded_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw_text = "zurbalea el prandio de modo opalino"
+    interpreter = SemanticInterpreter(
+        configured_backend="cloud_gemini",
+        gemini_api_key="test-key",
+        gemini_models=("gemini-test",),
+        local_endpoint="http://127.0.0.1:8080/v1/chat/completions",
+    )
+    local_unknown = _rules_candidate(raw_text, source="local_model")
+    cloud_unknown = _rules_candidate(raw_text, source="api_model")
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def local_candidate(*_args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append(("local", kwargs["semantic_context"]))
+        return copy.deepcopy(local_unknown)
+
+    def cloud_candidate(*_args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append(("cloud", kwargs["semantic_context"]))
+        return copy.deepcopy(cloud_unknown)
+
+    monkeypatch.setattr(interpreter, "_local_model_candidate", local_candidate)
+    monkeypatch.setattr(interpreter, "_cloud_gemini_candidate", cloud_candidate)
+
+    result = interpreter.interpret(
+        raw_text,
+        schema=SCHEMA,
+        semantic_context=_bounded_production_context(),
+    )
+
+    assert [provider for provider, _context in calls] == ["local", "cloud"]
+    for _provider, context in calls:
+        objects = context["inventory"]["objects"]
+        assert len(objects) <= 12
+        assert all(
+            not (
+                {"x_m", "y_m", "distance_m", "bearing_deg", "approach_goal"} & set(item)
+            )
+            for item in objects
+        )
+        assert context["catalog"]["semantic_actions"]
+    assert result.provider["active_backend"] == "cloud_gemini"
+    assert result.provider["local_model"]["attempted"] is True
+    assert result.provider["cloud"]["attempted"] is True
+    assert result.candidate["intent"] == "unknown"
+    assert result.candidate["requested_action"] == "none"
+    assert result.candidate["candidate_status"] == "needs_clarification"
+    assert result.candidate["safety"]["may_publish_ros"] is False
+    assert result.candidate["safety"]["may_call_task_manager"] is False
+
+
+def test_local_timeout_is_bounded_before_rules_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen_timeouts: list[float] = []
+
+    def unavailable(_request: object, timeout: float) -> object:
+        seen_timeouts.append(timeout)
+        raise urllib.error.URLError("local model unavailable")
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen",
+        unavailable,
+    )
+    interpreter = SemanticInterpreter(
+        configured_backend="local_model",
+        timeout_seconds=60.0,
+        local_endpoint="http://127.0.0.1:8080/v1/chat/completions",
+    )
+
+    result = interpreter.interpret(
+        "blorpea",
+        schema=SCHEMA,
+        force_optional_model=True,
+    )
+
+    assert seen_timeouts == [10.0]
+    assert result.provider["local_model"]["timeout_seconds"] == 10.0
+    assert result.provider["active_backend"] == "rules_fallback"
+    assert result.candidate["intent"] == "unknown"
+    assert result.candidate["candidate_status"] == "needs_clarification"
+
+
+def test_unknown_input_cannot_be_promoted_to_abort_by_optional_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    interpreter = SemanticInterpreter(
+        configured_backend="cloud_gemini",
+        gemini_api_key="test-key",
+        gemini_models=("gemini-test",),
+        local_endpoint="http://127.0.0.1:8080/v1/chat/completions",
+    )
+    invented_abort = _rules_candidate("emergencia", source="local_model")
+    monkeypatch.setattr(
+        interpreter,
+        "_local_model_candidate",
+        lambda *_args, **_kwargs: copy.deepcopy(invented_abort),
+    )
+    monkeypatch.setattr(
+        interpreter,
+        "_cloud_gemini_candidate",
+        lambda *_args, **_kwargs: {
+            **copy.deepcopy(invented_abort),
+            "source": "api_model",
+        },
+    )
+
+    result = interpreter.interpret("blorpea", schema=SCHEMA)
+
+    assert result.provider["local_model"]["attempted"] is True
+    assert result.provider["cloud"]["attempted"] is False
+    assert result.provider["active_backend"] == "rules_fallback"
+    assert result.candidate["intent"] == "unknown"
+    assert result.candidate["requested_action"] == "none"
+    assert result.candidate["candidate_status"] == "needs_clarification"
 
 
 def test_cloud_budget_caps_requests_per_utterance(

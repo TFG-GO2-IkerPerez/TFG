@@ -71,6 +71,28 @@ _CLASS_AFFORDANCES: dict[str, tuple[str, ...]] = {
 
 _DEFAULT_AFFORDANCES = ("approach", "take_snapshot", "inspect_object")
 
+_NATURAL_CLASS_NAMES: dict[str, str] = {
+    "backpack": "Mochila",
+    "ball": "Pelota",
+    "bottle": "Botella",
+    "box": "Caja",
+    "button": "Boton",
+    "chair": "Silla",
+    "cone": "Cono",
+    "cup": "Taza",
+    "person": "Persona",
+}
+_NATURAL_COLOR_NAMES: dict[str, tuple[str, str]] = {
+    "black": ("negro", "negra"),
+    "blue": ("azul", "azul"),
+    "green": ("verde", "verde"),
+    "orange": ("naranja", "naranja"),
+    "red": ("rojo", "roja"),
+    "white": ("blanco", "blanca"),
+    "yellow": ("amarillo", "amarilla"),
+}
+_MASCULINE_CLASS_NAMES = frozenset({"button", "cone"})
+
 
 def normalize_angle_deg(angle: float) -> float:
     return (angle + 180.0) % 360.0 - 180.0
@@ -89,6 +111,56 @@ def catalog_allows_interaction(action: str, object_spec: dict[str, Any] | None) 
     return action in affordances_for_object(object_class)
 
 
+def natural_object_label(object_class: str, color: str | None) -> str:
+    """Return the short user-facing name without catalog or runtime identifiers."""
+
+    noun = _NATURAL_CLASS_NAMES.get(object_class, "Objeto")
+    color_key = str(color or "").strip().lower()
+    variants = _NATURAL_COLOR_NAMES.get(color_key)
+    normalized_color = (
+        variants[0 if object_class in _MASCULINE_CLASS_NAMES else 1]
+        if variants is not None
+        else str(color or "").strip()
+    )
+    return f"{noun} {normalized_color}".strip()
+
+
+def _current_entity_specs(
+    interactables: dict[str, dict[str, Any]],
+    entity_overrides: dict[str, dict[str, Any]] | None,
+) -> dict[str, dict[str, Any]]:
+    """Apply runtime simulator state without mutating the scenario catalog.
+
+    The catalog is only an initial scene description. Runtime pose changes and
+    removals must arrive as an explicit snapshot, otherwise the inventory would
+    accidentally keep publishing an initial pose after an interaction.
+    """
+
+    current: dict[str, dict[str, Any]] = {}
+    for object_id, spec in interactables.items():
+        override = (entity_overrides or {}).get(object_id)
+        if isinstance(override, dict) and override.get("present") is False:
+            continue
+        merged = dict(spec)
+        if isinstance(override, dict):
+            for key in (
+                "x_m",
+                "y_m",
+                "yaw_deg",
+                "label",
+                "color_name",
+                "risk",
+                "approach_goal",
+                "interaction_state",
+                "held",
+                "pose_revision",
+            ):
+                if key in override:
+                    merged[key] = override[key]
+        current[object_id] = merged
+    return current
+
+
 def build_detection_inventory(
     interactables: dict[str, dict[str, Any]],
     *,
@@ -96,6 +168,7 @@ def build_detection_inventory(
     robot_y_m: float | None = None,
     robot_yaw_deg: float | None = None,
     max_range_m: float = 3.4,
+    entity_overrides: dict[str, dict[str, Any]] | None = None,
 ) -> list[SemanticDetection]:
     """Build an orbital semantic inventory from simulated ground truth.
 
@@ -111,8 +184,9 @@ def build_detection_inventory(
         DISCOVERY_INITIAL_POSE["yaw_deg"] if robot_yaw_deg is None else robot_yaw_deg
     )
 
+    current_interactables = _current_entity_specs(interactables, entity_overrides)
     class_color_counts: dict[tuple[str, str], int] = {}
-    for item in interactables.values():
+    for item in current_interactables.values():
         key = (
             str(item.get("object_class", "unknown")),
             str(item.get("color_name", "")),
@@ -120,7 +194,7 @@ def build_detection_inventory(
         class_color_counts[key] = class_color_counts.get(key, 0) + 1
 
     detections: list[SemanticDetection] = []
-    for object_id, item in interactables.items():
+    for object_id, item in current_interactables.items():
         x_m = float(item["x_m"])
         y_m = float(item["y_m"])
         dx = x_m - scan_x
@@ -145,7 +219,7 @@ def build_detection_inventory(
         detections.append(
             SemanticDetection(
                 object_id=object_id,
-                label=str(item.get("label", object_id)),
+                label=natural_object_label(object_class, color),
                 object_class=object_class,
                 color=color,
                 x_m=x_m,
@@ -172,6 +246,7 @@ def discovery_inventory_for_scenario(
     robot_yaw_deg: float | None = None,
     max_range_m: float = 3.4,
     updated_at: str | None = None,
+    entity_overrides: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     definition, _stations, interactables, _obstacles = scenario_visual_catalog(scenario)
     scan_x = float(DISCOVERY_INITIAL_POSE["x_m"] if robot_x_m is None else robot_x_m)
@@ -185,6 +260,7 @@ def discovery_inventory_for_scenario(
         robot_y_m=scan_y,
         robot_yaw_deg=scan_yaw,
         max_range_m=max_range_m,
+        entity_overrides=entity_overrides,
     )
     inventory = {
         "scenario": scenario,
@@ -195,7 +271,28 @@ def discovery_inventory_for_scenario(
         "available": True,
         "requires_real_perception_replacement": True,
         "scenario_definition": definition,
-        "detections": [item.to_dict() for item in detections],
+        "detections": [
+            {
+                **item.to_dict(),
+                "catalog_label": str(interactables[item.object_id].get("label") or ""),
+                "natural_label": item.label,
+                "catalog_pose": {
+                    "x_m": float(interactables[item.object_id]["x_m"]),
+                    "y_m": float(interactables[item.object_id]["y_m"]),
+                },
+                "observed_in_current_frame": True,
+                "stale": False,
+                "evidence": {
+                    "kind": "simulation_catalog",
+                    "camera": "external_orbital",
+                    "detector": "catalog_ground_truth",
+                    "yolo_inference": False,
+                    "pose_source": "simulator_runtime",
+                    "revision": updated_at,
+                },
+            }
+            for item in detections
+        ],
     }
     if updated_at is not None:
         revision = updated_at.strip()
@@ -217,8 +314,10 @@ def invalidated_discovery_inventory_for_scenario(
     revision = updated_at.strip()
     if not revision:
         raise ValueError("updated_at must identify a non-empty inventory revision")
-    if scan_state not in {"scanning", "failed", "canceled"}:
-        raise ValueError("scan_state must be scanning, failed, or canceled")
+    if scan_state not in {"scanning", "failed", "canceled", "camera_unavailable"}:
+        raise ValueError(
+            "scan_state must be scanning, failed, canceled, or camera_unavailable"
+        )
     invalid_reason = reason.strip()
     if not invalid_reason:
         raise ValueError("reason must explain why the inventory is unavailable")

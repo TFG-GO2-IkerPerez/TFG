@@ -127,11 +127,47 @@ def _duplicate_blue_ball_inventory() -> dict[str, object]:
     return inventory
 
 
+def _green_bottle_inventory() -> dict[str, object]:
+    inventory = _orange_ball_inventory()
+    inventory["detections"] = [
+        {
+            "object_id": "bottle_green_1",
+            "object_class": "bottle",
+            "color": "green",
+            "confidence": 0.96,
+            "validated": True,
+            "localized": True,
+            "motion_target_ready": True,
+            "source": "depth_tf",
+            "distance_m": 1.4,
+            "bearing_deg": -6.0,
+            "approach_goal": {"x_m": 1.0, "y_m": -0.1, "yaw_deg": -4.0},
+        }
+    ]
+    return inventory
+
+
 def _proposed_return_home_candidate() -> dict[str, object]:
     return {
         "intent": "return_home",
         "requested_action": "return_home",
         "object": None,
+        "ambiguity": "none",
+        "candidate_status": "proposed",
+        "confidence": 0.95,
+    }
+
+
+def _proposed_ball_approach_candidate() -> dict[str, object]:
+    return {
+        "intent": "approach_object",
+        "requested_action": "approach",
+        "object": {
+            "object_id": "ball_orange_1",
+            "class": "ball",
+            "color": "orange",
+            "reference": "nearest",
+        },
         "ambiguity": "none",
         "candidate_status": "proposed",
         "confidence": 0.95,
@@ -172,7 +208,7 @@ def _observe_execution_boundaries(
     return dialogue_safety_calls, task_safety_calls, task_calls
 
 
-def test_local_semantic_recovery_revalidates_then_autoexecutes_only_via_dialogue_path(
+def test_rules_first_semantic_recovery_revalidates_then_autoexecutes_via_dialogue(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
@@ -214,8 +250,9 @@ def test_local_semantic_recovery_revalidates_then_autoexecutes_only_via_dialogue
     candidate = semantic["candidate"]
     recovery = semantic["recovery"]
     automatic = payload["auto_execution"]
-    assert requests == ["http://127.0.0.1:8080/v1/chat/completions"]
-    assert semantic["provider"]["active_backend"] == "local_model"
+    assert requests == []
+    assert semantic["provider"]["active_backend"] == "rules"
+    assert semantic["provider"]["local_model"]["attempted"] is False
     assert candidate["candidate_status"] == "proposed"
     assert candidate["requested_action"] == "return_home"
     assert candidate["safety"]["may_publish_ros"] is False
@@ -235,6 +272,123 @@ def test_local_semantic_recovery_revalidates_then_autoexecutes_only_via_dialogue
     assert automatic["dispatched"] is True
     assert automatic["execution"]["dialogue_handoff"]["candidate_consumed"] is True
     assert automatic["execution"]["execution"]["outcome"]["executed"] is True
+
+
+def test_rules_first_action_paraphrase_escapes_generic_menu_and_autoexecutes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
+    requests: list[str] = []
+
+    def fake_urlopen(request: Any, timeout: float) -> _JsonResponse:
+        assert timeout == 1.0
+        requests.append(request.full_url)
+        return _JsonResponse(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(_proposed_ball_approach_candidate())
+                        }
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr(
+        "voice_gateway.semantic_interpreter.urllib.request.urlopen", fake_urlopen
+    )
+    client = ASGISyncClient(create_app(_settings(tmp_path, auto_execute=True)))
+    client.app.state.perception_inventory_store.update(_orange_ball_inventory())
+    _, task_safety_calls, task_calls = _observe_execution_boundaries(
+        client, monkeypatch
+    )
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={
+            "text": "acorta la distancia con el balon naranja",
+            "session_id": "local-object-paraphrase",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    semantic = payload["semantic_interpreter"]
+    assert requests == []
+    assert semantic["provider"]["active_backend"] == "rules"
+    assert semantic["provider"]["local_model"]["attempted"] is False
+    assert semantic["recovery"]["applied"] is True
+    assert semantic["recovery"]["canonical_text"] == (
+        "robot, acercate a la pelota naranja"
+    )
+    assert payload["graph_node"] != "object_affordance_menu"
+    assert payload["command"]["action"] == "find_visual_target"
+    assert payload["auto_execution"]["dispatched"] is True
+    assert task_safety_calls == ["CommandAction.FIND_VISUAL_TARGET"]
+    assert task_calls == ["CommandAction.FIND_VISUAL_TARGET"]
+
+
+@pytest.mark.parametrize(
+    (
+        "text",
+        "inventory_factory",
+        "expected_canonical",
+        "expected_action",
+    ),
+    [
+        (
+            "aparta con un empuje suave el balon naranja",
+            _orange_ball_inventory,
+            "robot, empuja la pelota naranja",
+            "CommandAction.PUSH_OBJECT",
+        ),
+        (
+            "inmortaliza el recipiente esmeralda",
+            _green_bottle_inventory,
+            "robot, saca una foto de la botella verde",
+            "CommandAction.TAKE_SNAPSHOT",
+        ),
+    ],
+    ids=["natural-push", "natural-front-snapshot"],
+)
+def test_rules_first_object_paraphrases_reenter_closed_graph_before_dispatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    text: str,
+    inventory_factory: Any,
+    expected_canonical: str,
+    expected_action: str,
+) -> None:
+    monkeypatch.setenv("TFG_TARGET_MODE", "SIMULATION")
+    client = ASGISyncClient(create_app(_settings(tmp_path, auto_execute=True)))
+    client.app.state.perception_inventory_store.update(inventory_factory())
+    _, task_safety_calls, task_calls = _observe_execution_boundaries(
+        client, monkeypatch
+    )
+
+    response = client.post(
+        "/api/dialogue-turn",
+        json={"text": text, "session_id": f"local-{expected_action.lower()}"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    semantic = payload["semantic_interpreter"]
+    assert semantic["provider"]["active_backend"] == "rules"
+    assert semantic["provider"]["local_model"]["attempted"] is False
+    assert semantic["recovery"]["applied"] is True
+    assert semantic["recovery"]["canonical_text"] == expected_canonical
+    assert payload["auto_execution"]["dispatched"] is True
+    if expected_action == "CommandAction.TAKE_SNAPSHOT":
+        executed_command = payload["auto_execution"]["execution"]["execution"][
+            "command"
+        ]
+        assert executed_command["parameters"]["camera"] == "front"
+        assert executed_command["parameters"]["object_class"] == "bottle"
+        assert executed_command["parameters"]["color"] == "green"
+    assert task_safety_calls == [expected_action]
+    assert task_calls == [expected_action]
 
 
 def test_recovered_candidate_never_autoexecutes_in_hardware_mode(

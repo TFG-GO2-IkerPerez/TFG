@@ -124,6 +124,67 @@ test("the public console keeps controls primary and diagnostics on demand", () =
   assert.doesNotMatch(opsDetailsOpening, /\bopen\b/);
 });
 
+test("the microphone explains gateway and transition locks without enabling HRI", () => {
+  assert.match(
+    html,
+    /id="record-button"[^>]*aria-describedby="record-availability-status recording-status"/,
+  );
+  assert.match(
+    html,
+    /id="record-availability-status"[^>]*role="status"[^>]*aria-live="polite"/,
+  );
+
+  const availabilityStart = js.indexOf("function microphoneAvailability");
+  const availabilityEnd = js.indexOf("\nfunction renderUiLocks", availabilityStart);
+  assert.ok(availabilityStart >= 0 && availabilityEnd > availabilityStart);
+  const availabilitySource = js.slice(availabilityStart, availabilityEnd);
+  const microphoneAvailability = Function(
+    `"use strict"; ${availabilitySource}; return microphoneAvailability;`,
+  )();
+  const context = { online: true, clientBusy: false, hriBusy: false };
+
+  const gatewayUnavailable = microphoneAvailability({
+    gateway: { available: false },
+    ui_locks: { can_use_hri: true, transitioning: false },
+  }, context);
+  assert.deepEqual(gatewayUnavailable, {
+    available: false,
+    code: "gateway_unavailable",
+    message: "Voz no disponible: el gateway HRI esta parado.",
+  });
+
+  const transitioning = microphoneAvailability({
+    gateway: { available: true },
+    ui_locks: {
+      can_use_hri: true,
+      transitioning: true,
+      message: "Preparando runtime.",
+    },
+  }, context);
+  assert.deepEqual(transitioning, {
+    available: false,
+    code: "transitioning",
+    message: "Voz pausada durante la transicion: Preparando runtime.",
+  });
+
+  const ready = microphoneAvailability({
+    gateway: { available: true },
+    ui_locks: { can_use_hri: true, transitioning: false },
+  }, context);
+  assert.deepEqual(ready, {
+    available: true,
+    code: "ready",
+    message: "Voz disponible.",
+  });
+
+  const renderLocksStart = js.indexOf("function renderUiLocks");
+  const renderLocksEnd = js.indexOf("\nfunction ", renderLocksStart + 1);
+  const renderLocksSource = js.slice(renderLocksStart, renderLocksEnd);
+  assert.match(renderLocksSource, /const canUseHri = microphone\.available/);
+  assert.match(renderLocksSource, /lockButton\(recordButton, !canUseHri, microphone\.message\)/);
+  assert.match(renderLocksSource, /recordAvailabilityStatus\.dataset\.state = microphone\.code/);
+});
+
 test("simulation starts with automatic HRI execution instead of a manual confirm CTA", () => {
   assert.match(html, /id="execute-candidate-button"[^>]*hidden/);
   assert.match(html, />Enviar<\/button>/);
@@ -211,23 +272,27 @@ test("the action graph names the office scenario without expanding frontend poli
 
 test("simulated snapshot evidence stays hidden until bounded public bytes arrive", () => {
   const snapshotStart = html.indexOf('id="simulation-snapshot-evidence"');
-  const snapshotEnd = html.indexOf("</figure>", snapshotStart);
+  const snapshotEnd = html.indexOf("</section>", snapshotStart);
   const snapshotMarkup = html.slice(snapshotStart, snapshotEnd);
 
   assert.ok(snapshotStart > html.indexOf('class="perception-glance"'));
   assert.match(snapshotMarkup, /\bhidden\b/);
-  assert.match(snapshotMarkup, /href="\/api\/control\/simulation-snapshot"/);
-  assert.match(snapshotMarkup, /download="ultima-fotografia-simulada\.ppm"/);
-  assert.doesNotMatch(snapshotMarkup.toLowerCase(), /orbital|\/workspace|\/tmp\//);
+  assert.match(snapshotMarkup, /id="simulation-snapshot-front"/);
+  assert.match(snapshotMarkup, /id="simulation-snapshot-external"/);
+  assert.match(snapshotMarkup, /href="\/api\/control\/simulation-snapshot\?camera=front"/);
+  assert.match(snapshotMarkup, /href="\/api\/control\/simulation-snapshot\?camera=external"/);
+  assert.match(snapshotMarkup, /download="ultima-fotografia-go2\.ppm"/);
+  assert.match(snapshotMarkup, /download="ultima-fotografia-orbital\.ppm"/);
+  assert.doesNotMatch(snapshotMarkup.toLowerCase(), /\/workspace|\/tmp\//);
   assert.match(js, /const simulationSnapshotUrl = "\/api\/control\/simulation-snapshot"/);
-  assert.match(js, /fetch\(simulationSnapshotUrl, \{[\s\S]*cache: "no-store"/);
+  assert.match(js, /fetch\(`\$\{simulationSnapshotUrl\}\?camera=\$\{camera\}`,[\s\S]*cache: "no-store"/);
   assert.match(js, /contentType\.startsWith\("image\/x-portable-pixmap"\)/);
   assert.match(js, /if \(!response\.ok\)[\s\S]*response\.arrayBuffer\(\)/);
   const snapshotLogicStart = js.indexOf("function clearSimulationSnapshotPreview");
   const snapshotLogicEnd = js.indexOf("async function gatewayJson", snapshotLogicStart);
-  assert.doesNotMatch(js.slice(snapshotLogicStart, snapshotLogicEnd).toLowerCase(), /orbital|\/workspace|\/tmp\//);
+  assert.doesNotMatch(js.slice(snapshotLogicStart, snapshotLogicEnd).toLowerCase(), /\/workspace|\/tmp\//);
   assert.match(css, /\.simulation-snapshot-evidence\[hidden\][\s\S]*display:\s*none/);
-  assert.match(css, /@media \(max-width: 620px\)[\s\S]*\.simulation-snapshot-evidence\s*\{[\s\S]*grid-template-columns:\s*minmax\(0, 1fr\)/);
+  assert.match(css, /@media \(max-width: 620px\)[\s\S]*\.simulation-snapshot-grid,[\s\S]*\.simulation-snapshot-view\s*\{[\s\S]*grid-template-columns:\s*minmax\(0, 1fr\)/);
 });
 
 test("the production PPM parser accepts pixels that resemble header separators", () => {

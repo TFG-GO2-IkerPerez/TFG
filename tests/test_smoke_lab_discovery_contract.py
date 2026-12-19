@@ -22,6 +22,10 @@ def test_smoke_launches_owned_headless_mock_discovery_demo() -> None:
     assert "verify_runtime_transport" in content
     assert "runtime.env" in content
     assert "RMW_IMPLEMENTATION=$rmw_implementation" in content
+    assert 'robot_profile="go2_visual"' in content
+    assert '--robot-profile "$robot_profile"' in content
+    assert "go2_visual_state_publisher" in content
+    assert "turtlebot3_state_publisher_plain" in content
 
 
 def test_smoke_rejects_real_or_shared_dds_environment() -> None:
@@ -54,11 +58,23 @@ def test_smoke_bounds_long_operations_and_cleans_up() -> None:
     assert "request_graceful_owned_shutdown" in content
     assert "expected_owned_runtime_regex" in content
     assert "graceful_runtime_processes_stopped" in content
+    assert "process_has_repo_marker" in content
+    assert "TFG_REPO_ROOT=$repo_root" in content
+    assert "owned_demo_runtime_alive" in content
+    assert "compose_gateway_alive" in content
+    assert "gzclient" in content
+    assert "controller_server" in content
+    assert "voice_orchestrator" in content
     assert 'kill -TERM -- "-$pid"' in content
     assert '[[ "$process_group" == "$pid" ]]' in content
     assert '[[ "$owner" == "$(id -u)" ]]' in content
     assert "ros2 launch bringup voice_nav2_sim_demo.launch.py" in content
     assert "TFG_DISCOVERY_SMOKE_GRACEFUL_STOP_TIMEOUT_S" in content
+    assert 'scan_timeout="${TFG_DISCOVERY_SMOKE_SCAN_TIMEOUT_S:-210}"' in content
+    assert (
+        'workflow_timeout="${TFG_DISCOVERY_SMOKE_WORKFLOW_TIMEOUT_S:-600}"' in content
+    )
+    assert "minimum_workflow_timeout=$((scan_timeout * 2 + action_timeout))" in content
     ownership = content.index("owned_demo=1")
     launcher = content.index('bash "$repo_root/scripts/run_voice_nav2_demo.sh"')
     assert ownership < launcher
@@ -130,11 +146,22 @@ def test_smoke_requires_clean_discovery_navigation_logs() -> None:
 
     assert 'collision_log="$runtime_log_dir/collision_monitor.log"' in content
     assert 'nav2_log="$runtime_log_dir/nav2.log"' in content
+    assert 'baseline_file="$work_dir/navigation-log-baseline.txt"' in content
+    assert 'tail -n "+$((collision_baseline + 1))"' in content
+    assert 'tail -n "+$((nav2_baseline + 1))"' in content
+    assert 'grep -Fq "Robot to stop due to PolygonStop" "$collision_delta"' in content
+    assert (
+        'grep -Eq "Failed to make progress|No valid trajectories|Goal failed" "$nav2_delta"'
+        in content
+    )
+    assert 'grep -Fq "Goal succeeded" "$nav2_delta"' in content
     assert '[[ -s "$collision_log" ]]' in content
     assert '[[ -s "$nav2_log" ]]' in content
-    assert '"Robot to stop due to PolygonStop"' in content
-    assert '"Failed to make progress|No valid trajectories|Goal failed"' in content
-    assert '"Goal succeeded"' in content
+    assert (
+        'NAVIGATION_LOG_BASELINE_FILE="$work_dir/navigation-log-baseline.txt"'
+        in content
+    )
+    assert "baseline_file.write_text(" in content
     assert verifier < invocation
 
 

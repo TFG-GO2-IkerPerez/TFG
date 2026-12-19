@@ -149,6 +149,25 @@ def test_operational_contract_exposes_gates_ids_budget_and_inventory_truth() -> 
     assert "approval.approval_id" in js
 
 
+def test_real_profile_control_verifies_live_runtime_instead_of_applying_state() -> None:
+    html = (STATIC_ROOT / "control.html").read_text(encoding="utf-8")
+    js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
+
+    assert 'id="real-runtime-profile-status"' in html
+    assert "Verificar fase activa" in html
+    assert "Este control no cambia procesos ni habilita movimiento" in html
+    assert "Aplicar fase" not in html
+    assert "function renderRealStartStatus(state)" in js
+    assert "function syncRealControlsFromState(state)" in js
+    assert "selectedProfileMatchesRuntime" in js
+    assert "gateway_deployment_profile" in js
+    assert "La seleccion de fase no arranca procesos." in js
+    assert "realReadonlyConfirmed" in js
+    assert "realInterfaceReady" in js
+    assert "Confirma que el arranque es solo lectura" in js
+    assert 'realReadonlyCheck?.addEventListener("change"' in js
+
+
 def test_perception_readiness_exposes_bounded_sensor_evidence_and_stale_state() -> None:
     html = (STATIC_ROOT / "control.html").read_text(encoding="utf-8")
     css = (STATIC_ROOT / "control.css").read_text(encoding="utf-8")

@@ -36,6 +36,19 @@ ACTION_PHASES = {
     "retracting",
 }
 
+ACTION_PHASE_ALIASES = {
+    "cancelled": "canceled",
+    "interrupted": "canceled",
+    "timeout": "failed",
+    "timed_out": "failed",
+}
+
+RUNTIME_RELEASE_PHASES = {
+    "canceled",
+    "emergency_stopped",
+    "failed",
+}
+
 BUSY_PHASES = {
     "accepted",
     "dispatching",
@@ -58,6 +71,7 @@ BUSY_PHASES = {
 
 PRIORITY_COMMANDS = [
     "report_status",
+    "return_home",
     "stop",
     "emergency_stop",
     "emergency_abort_to_safe_zone",
@@ -70,6 +84,7 @@ DEFAULT_NEXT_ACTIONS = {
     "completed": ["report_status", "take_snapshot", "return_home", "new_task"],
     "failed": ["report_status", "return_home", "retry_safe", "stop"],
     "blocked": ["report_status", "safe_alternatives", "return_home", "stop"],
+    "canceled": ["report_status", "return_home", "new_task"],
     "emergency_stopped": ["report_status", "reset_session"],
     "idle": ["ask_goal", "report_status"],
 }
@@ -105,7 +120,14 @@ def utc_now_iso() -> str:
 
 def normalize_action_phase(phase: str) -> str:
     normalized = str(phase or "idle").strip().lower()
+    normalized = ACTION_PHASE_ALIASES.get(normalized, normalized)
     return normalized if normalized in ACTION_PHASES else "failed"
+
+
+def phase_releases_runtime(phase: str) -> bool:
+    """Return whether a phase must leave every simulated actuator reusable."""
+
+    return normalize_action_phase(phase) in RUNTIME_RELEASE_PHASES
 
 
 def public_action_message(message: object, phase: str) -> str:

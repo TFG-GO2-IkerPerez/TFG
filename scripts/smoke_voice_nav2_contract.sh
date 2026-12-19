@@ -3,6 +3,9 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 port="${VOICE_GATEWAY_PORT:-8000}"
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/simulation_catalog.sh"
+read -r safe_zone_x safe_zone_y < <(tfg_sim_station_xy "$repo_root" safe_zone)
 
 set +u
 # shellcheck disable=SC1091
@@ -120,7 +123,7 @@ require_topic_data "/tfg/sim_demo/external_camera/image_raw"
 submit_command "robot, captura camara externa"
 submit_command "robot, prepara brazo"
 submit_command "robot, aborta emergencia a zona segura"
-wait_odom_near -2.0 -0.5 0.45 60
+wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 60
 
 before_pose="$(read_odom_xy)"
 if [[ -z "$before_pose" ]]; then
@@ -128,14 +131,24 @@ if [[ -z "$before_pose" ]]; then
   exit 1
 fi
 nav_selection="$(
-  BEFORE_POSE="$before_pose" python3 - <<'PY'
+  BEFORE_POSE="$before_pose" SAFE_ZONE_X="$safe_zone_x" SAFE_ZONE_Y="$safe_zone_y" python3 - <<'PY'
 import math
 import os
 
 pose = [float(value) for value in os.environ["BEFORE_POSE"].split()]
 targets = [
-    ("robot, ve a la zona de inspeccion", "inspection_station", "inspeccion", (1.0, 2.0)),
-    ("robot, ve a la zona segura", "safe_zone", "zona segura", (-2.0, -0.5)),
+    (
+        "robot, ve a la zona de inspeccion",
+        "Estacion 23 - Inspeccion critica",
+        "inspeccion",
+        (1.0, 2.0),
+    ),
+    (
+        "robot, ve a la zona segura",
+        "Zona Segura / Inicio",
+        "zona segura",
+        (float(os.environ["SAFE_ZONE_X"]), float(os.environ["SAFE_ZONE_Y"])),
+    ),
 ]
 command, status, label, _ = max(
     targets, key=lambda target: math.dist(pose, target[3])
@@ -175,7 +188,7 @@ echo "[PASS] Objetivo nombrado visible en el estado ROS: $nominal_label."
 # Este smoke valida contratos funcionales en condiciones reproducibles. La
 # preempcion agresiva se cubre por separado en smoke_voice_nav2_stress.sh.
 submit_command "robot, aborta emergencia a zona segura"
-wait_odom_near -2.0 -0.5 0.45 60
+wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 60
 echo "[PASS] Reset operativo a zona segura antes de las tareas compuestas."
 
 submit_command "robot, patrulla la ruta de inspeccion"
@@ -183,7 +196,7 @@ wait_status_contains '"route_name": "inspection"' 12
 echo "[PASS] Patrulla de alto nivel convertida en objetivo Nav2."
 
 submit_command "robot, aborta emergencia a zona segura"
-wait_odom_near -2.0 -0.5 0.45 60
+wait_odom_near "$safe_zone_x" "$safe_zone_y" 0.45 60
 echo "[PASS] Patrulla preemptada de forma controlada antes de la manipulacion mock."
 
 submit_command "robot, recoge la muestra del marcador aruco 23"

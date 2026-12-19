@@ -9,6 +9,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "validate_simulation_release.sh"
 LAUNCHER = REPO_ROOT / "scripts" / "run_voice_nav2_demo.sh"
+NAV2_SMOKE = REPO_ROOT / "scripts" / "smoke_nav2_sim.sh"
+ROBOTICS_DOCTOR = REPO_ROOT / "scripts" / "doctor_ubuntu_robotics_tools.sh"
+ROBOT_BRINGUP_PACKAGE = REPO_ROOT / "ros2_ws/src/bringup/robot_bringup/package.xml"
 
 
 def _shell_function(script: Path, name: str) -> str:
@@ -131,6 +134,29 @@ def test_headless_plan_only_omits_graphical_smoke() -> None:
     assert steps[-1] == "final_zero_residuals"
 
 
+def test_release_profile_defaults_to_go2_and_legacy_requires_explicit_flag() -> None:
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    assert 'robot_profile="go2_visual"' in content
+    assert "TFG_SIM_ROBOT_PROFILE" in content
+    assert (
+        'doctor_ubuntu_robotics_tools.sh" --robot-profile "$robot_profile"' in content
+    )
+    assert 'smoke_nav2_sim.sh" --robot-profile "$robot_profile"' in content
+    assert '--robot-profile "$robot_profile" --scenario lab_semantic' in content
+    assert _plan("--robot-profile", "turtlebot_legacy") == _plan()
+
+    rejected = subprocess.run(
+        ["bash", str(SCRIPT), "--plan", "--robot-profile", "unsupported"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert rejected.returncode == 2
+    assert "Perfil de robot no soportado" in rejected.stderr
+
+
 def test_ros_offline_only_plan_is_focal_and_keeps_a_release_manifest_result() -> None:
     assert _plan("--ros-offline-only") == [
         "ros_offline_workspace_bridge",
@@ -152,6 +178,31 @@ def test_release_gate_rejects_existing_evidence_directory(tmp_path: Path) -> Non
 
     assert result.returncode == 2
     assert "directorio de evidencia ya existe" in result.stderr
+
+
+def test_release_gate_resolves_relative_evidence_directory_from_repo(
+    tmp_path: Path,
+) -> None:
+    output = tmp_path / "existing-relative"
+    output.mkdir()
+    relative_output = os.path.relpath(output, REPO_ROOT)
+
+    result = subprocess.run(
+        [
+            "bash",
+            str(SCRIPT),
+            "--headless-only",
+            "--output",
+            relative_output,
+        ],
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 2
+    assert str(output.resolve()) in result.stderr
 
 
 def test_final_repository_check_runs_inside_timeout_subshell(tmp_path: Path) -> None:
@@ -248,6 +299,8 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert "final_residual_processes_after_force.log" in content
     assert 'run_zero_residual_check "final_zero_residuals"' in content
     assert 'scope": "ubuntu_native_simulation_no_physical_robot"' in content
+    assert '"robot_profile": os.environ["ROBOT_PROFILE"]' in content
+    assert 'ROBOT_PROFILE="$robot_profile"' in content
     assert '"required_results": required_results' in content
     assert '"schema": "tfg.simulation-release.v2"' in content
     assert '"complete": complete and integrity_ok' in content
@@ -329,10 +382,10 @@ def test_release_gate_has_strict_runtime_cleanup_contract() -> None:
     assert 'run_step "pytest_perception_lidar_fusion"' in content
     assert "TFG_VISIBLE_INTERACTIONS_EXPECTED_SCENARIO=lab_semantic" in content
     assert "TFG_VISIBLE_INTERACTIONS_EXPECTED_SCENARIO=lab_office" in content
-    assert (
-        "--backend mock --scenario lab_office --headless --no-browser --force-clean"
-        in content
-    )
+    assert '--robot-profile "$robot_profile" --scenario lab_office' in content
+    assert "--headless --no-browser --force-clean" in content
+    assert "go2_visual_state_publisher" in content
+    assert "turtlebot3_state_publisher_plain" in content
 
     graphical = (
         REPO_ROOT / "scripts" / "smoke_tfg_control_center_graphical.sh"
@@ -540,20 +593,34 @@ def test_ros_offline_workspace_bridge_gate_is_local_non_actuating_and_complete()
 
 
 def test_nav2_smoke_requires_live_nodes_topics_and_laserscan() -> None:
-    content = (REPO_ROOT / "scripts" / "smoke_nav2_sim.sh").read_text(encoding="utf-8")
+    content = NAV2_SMOKE.read_text(encoding="utf-8")
 
     assert "probe_nav2_runtime" in content
     assert "TFG_NAV2_SMOKE_PROBE_TIMEOUT" in content
-    for topic in ("/scan", "/odom", "/cmd_vel", "/tf", "/map"):
+    for topic in ("/scan", "/odom", "/cmd_vel", "/cmd_vel_safe", "/tf", "/map"):
         assert topic in content
-    for node in ("/planner_server", "/controller_server", "/bt_navigator"):
+    for node in (
+        "/planner_server",
+        "/controller_server",
+        "/bt_navigator",
+        "/collision_monitor",
+        "/robot_state_publisher",
+    ):
         assert node in content
     assert "sensor_msgs/msg/LaserScan" in content
-    assert "if (( probe_rc != 0 ))" in content
+    assert "publisher:/cmd_vel_safe" in content
+    assert "robot_subscription:/cmd_vel_safe" in content
+    assert "ros2 lifecycle get /collision_monitor" in content
+    assert "lifecycle:/collision_monitor" in content
+    assert "probe_simulated_motion" in content
+    assert 'GetEntityState, "/tfg/sim/get_entity_state"' in content
+    assert 'node.create_publisher(Twist, "/cmd_vel", 10)' in content
+    assert "distance < 0.05" in content
+    assert "/cmd_vel -> /cmd_vel_safe produjo" in content
 
 
 def test_nav2_smoke_is_loopback_only_and_cleans_its_own_process_group() -> None:
-    script = REPO_ROOT / "scripts" / "smoke_nav2_sim.sh"
+    script = NAV2_SMOKE
     content = script.read_text(encoding="utf-8")
 
     assert "export ROS_LOCALHOST_ONLY=1" in content
@@ -561,8 +628,11 @@ def test_nav2_smoke_is_loopback_only_and_cleans_its_own_process_group() -> None:
     assert 'ros_domain_id="${TFG_NAV2_SMOKE_ROS_DOMAIN_ID:-43}"' in content
     assert "write_local_cyclonedds_profile" in content
     assert "pgrep -x gzserver" in content
-    assert 'setsid "${run_cmd[@]}"' in content
-    assert 'kill -TERM -- "-$nav2_process_group"' in content
+    assert 'setsid "$@"' in content
+    assert 'kill -TERM -- "-$process_group"' in content
+    assert "owned_process_groups" in content
+    assert "timeout_watchdog_pid" in content
+    assert 'kill -TERM "$$"' in content
     assert "stop_voice_nav2_demo.sh" not in content
 
     rejected = subprocess.run(
@@ -574,6 +644,130 @@ def test_nav2_smoke_is_loopback_only_and_cleans_its_own_process_group() -> None:
 
     assert rejected.returncode == 2
     assert "solo admite DDS local" in rejected.stderr
+
+
+def test_nav2_smoke_defaults_to_go2_and_keeps_turtlebot_explicit() -> None:
+    content = NAV2_SMOKE.read_text(encoding="utf-8")
+
+    assert 'robot_profile="go2_visual"' in content
+    assert "--robot-profile go2_visual|turtlebot_legacy" in content
+    assert (
+        'robot_sdf="$repo_root/ros2_ws/src/bringup/robot_bringup/models/tfg_go2/model.sdf"'
+        in content
+    )
+    assert 'state_publisher_launch="go2_visual_state_publisher.launch.py"' in content
+    assert 'if [[ "$robot_profile" == "turtlebot_legacy" ]]' in content
+    assert "require_ros_package turtlebot3_description" in content
+    assert "require_ros_package turtlebot3_gazebo" in content
+    assert "nav2_collision_monitor collision_monitor" in content
+    assert 'ros2 launch bringup "$state_publisher_launch" use_sim_time:=true' in content
+    assert '"map:=$repo_root/config/maps/tfg_semantic_demo.yaml"' in content
+    assert "grep -Eq 'Subscription count: [1-9]'" in content
+    assert (
+        'if [[ "$robot_profile" == "turtlebot_legacy" ]]; then\n'
+        '  export TURTLEBOT3_MODEL="$model"\n'
+        "else\n"
+        "  unset TURTLEBOT3_MODEL" in content
+    )
+
+    model_rejected = subprocess.run(
+        ["bash", str(NAV2_SMOKE), "--model", "waffle"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert model_rejected.returncode == 2
+    assert (
+        "solo se admite con --robot-profile turtlebot_legacy" in model_rejected.stderr
+    )
+
+    help_result = subprocess.run(
+        ["bash", str(NAV2_SMOKE), "--help"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "El perfil por defecto es go2_visual" in help_result.stdout
+
+
+def test_robotics_doctor_does_not_require_turtlebot_for_go2() -> None:
+    content = ROBOTICS_DOCTOR.read_text(encoding="utf-8")
+
+    assert 'robot_profile="go2_visual"' in content
+    assert 'if [[ "$robot_profile" == "turtlebot_legacy" ]]' in content
+    assert 'append_check "SKIP" "package:turtlebot3_description"' in content
+    assert 'append_check "SKIP" "package:turtlebot3_gazebo"' in content
+    assert '"robot_profile": sys.argv[5]' in content
+    for package in (
+        "gazebo_ros",
+        "nav2_bringup",
+        "nav2_collision_monitor",
+        "nav2_lifecycle_manager",
+        "nav2_map_server",
+        "robot_state_publisher",
+        "xacro",
+    ):
+        assert f"require_pkg {package}" in content
+    for package in ("aruco_ros", "aruco_opencv", "usb_cam", "rqt_image_view"):
+        assert f"optional_pkg {package}" in content
+    assert 'append_check "SKIP" "package:${pkg}"' in content
+    assert 'if [[ "$status" != "PASS" ]]' in content
+    assert 'append_check "FAIL" "opengl_renderer"' in content
+    assert 'require_file "go2:model_sdf"' in content
+    assert 'require_file "go2:urdf_xacro"' in content
+    assert 'require_file "z1:mesh_gripper"' in content
+    assert 'require_file "go2:third_party_notices"' in content
+    assert 'require_xml "go2:model_sdf_xml"' in content
+    assert "<remapping>cmd_vel:=cmd_vel_safe</remapping>" in content
+
+
+def test_go2_launcher_does_not_inherit_turtlebot_runtime_paths() -> None:
+    content = (REPO_ROOT / "scripts" / "run_voice_nav2_demo.sh").read_text(
+        encoding="utf-8"
+    )
+
+    common_models = content.index(
+        'gazebo_local_models="$repo_root/ros2_ws/src/bringup/robot_bringup/models:'
+        '/usr/share/gazebo-11/models"'
+    )
+    legacy_branch = content.index(
+        'if [[ "$robot_profile" == "turtlebot_legacy" ]]', common_models
+    )
+    export_model = content.index('export TURTLEBOT3_MODEL="$model"', legacy_branch)
+    legacy_models = content.index("turtlebot3_gazebo/models", export_model)
+    unset_model = content.index("unset TURTLEBOT3_MODEL", export_model)
+
+    assert common_models < legacy_branch < export_model < legacy_models < unset_model
+    assert 'export GAZEBO_MODEL_PATH="$gazebo_local_models"' in content
+    assert "${GAZEBO_MODEL_PATH:+${GAZEBO_MODEL_PATH}:}" not in content
+    assert 'export ROS_LOCALHOST_ONLY="1"' in content
+    assert "La simulacion no acepta configuraciones DDS externas" in content
+    assert 'wait_for_ros_service "/tfg/sim/get_entity_state" 40' in content
+
+
+def test_force_clean_preserves_previous_pid_registry_until_shutdown() -> None:
+    content = (REPO_ROOT / "scripts" / "run_voice_nav2_demo.sh").read_text(
+        encoding="utf-8"
+    )
+
+    cleanup_guard = content.index(
+        'if [[ "$force_clean" == "yes" && -z "$release_owned_processes_file" ]]'
+    )
+    stopper = content.index("scripts/stop_voice_nav2_demo.sh", cleanup_guard)
+    new_run = content.index('timestamp="$(date', stopper)
+    replace_latest = content.index('rm -rf "$latest_dir"', new_run)
+
+    assert cleanup_guard < stopper < new_run < replace_latest
+
+
+def test_go2_bringup_package_has_no_turtlebot_runtime_dependency() -> None:
+    package = ROBOT_BRINGUP_PACKAGE.read_text(encoding="utf-8")
+
+    assert "<exec_depend>robot_state_publisher</exec_depend>" in package
+    assert "<exec_depend>xacro</exec_depend>" in package
+    assert "turtlebot3_" not in package
 
 
 def test_release_gate_heartbeat_does_not_delay_fast_steps() -> None:

@@ -32,6 +32,8 @@ import urllib.request
 
 BASE = f"http://127.0.0.1:{os.environ['VOICE_GATEWAY_PORT']}"
 STEP_TIMEOUT = float(os.environ["STEP_TIMEOUT"])
+TERMINAL_PHASES = {"completed", "failed", "blocked", "canceled", "emergency_stopped"}
+GATEWAY_RUN_ID = ""
 
 
 def request_json(path: str, payload: dict[str, object] | None = None) -> dict:
@@ -69,7 +71,22 @@ def submit(text: str) -> dict:
     return body
 
 
-def wait_for(label: str, predicate, timeout_s: float = STEP_TIMEOUT) -> dict:
+def assert_same_runtime() -> None:
+    current_run_id = str(request_json("/api/status").get("run_id") or "")
+    if not current_run_id or current_run_id != GATEWAY_RUN_ID:
+        raise RuntimeError(
+            "El runtime/gateway cambio durante el smoke: "
+            f"esperado={GATEWAY_RUN_ID!r} actual={current_run_id!r}."
+        )
+
+
+def wait_for(
+    label: str,
+    predicate,
+    timeout_s: float = STEP_TIMEOUT,
+    *,
+    terminal_action: str | None = None,
+) -> dict:
     deadline = time.monotonic() + timeout_s
     last: dict = {}
     last_signature: tuple[object, ...] | None = None
@@ -97,6 +114,12 @@ def wait_for(label: str, predicate, timeout_s: float = STEP_TIMEOUT) -> dict:
             next_progress = now + 10.0
         if predicate(last):
             return last
+        if (
+            terminal_action
+            and last.get("action") == terminal_action
+            and last.get("phase") in TERMINAL_PHASES
+        ):
+            raise RuntimeError(f"{label} termino antes de cumplir el contrato: {last}")
         time.sleep(0.25)
     raise RuntimeError(f"Timeout en {label}. Ultimo estado: {last}")
 
@@ -117,7 +140,7 @@ def route_state(route_id: str, index: int, phase: str):
 def interaction_done(action: str, route_id: str, index: int):
     def matches(current: dict) -> bool:
         extra = current.get("extra")
-        return bool(
+        base_match = bool(
             current.get("action") == action
             and current.get("phase") == "completed"
             and isinstance(extra, dict)
@@ -125,6 +148,29 @@ def interaction_done(action: str, route_id: str, index: int):
             and extra.get("guided_route_id") == route_id
             and int(extra.get("guided_route_index", -1)) == index
         )
+        if not base_match:
+            return False
+        if action in {"push_object", "grasp_object", "press_button"}:
+            evidence = extra.get("interaction_evidence")
+            proximity = (
+                evidence.get("proximity") if isinstance(evidence, dict) else None
+            )
+            return bool(
+                isinstance(evidence, dict)
+                and evidence.get("complete") is True
+                and evidence.get("gazebo_effect_confirmed") is True
+                and isinstance(proximity, dict)
+                and proximity.get("verified") is True
+            )
+        if action == "take_snapshot":
+            evidence = extra.get("snapshot_evidence")
+            return bool(
+                isinstance(evidence, dict)
+                and evidence.get("path")
+                and int(evidence.get("width") or 0) > 0
+                and int(evidence.get("height") or 0) > 0
+            )
+        return True
 
     return matches
 
@@ -134,6 +180,7 @@ def run_route(
     start_command: str,
     interactions: list[tuple[str, str]],
 ) -> None:
+    assert_same_runtime()
     submit(start_command)
     for index, (action, command) in enumerate(interactions):
         arrival = wait_for(
@@ -155,7 +202,22 @@ def run_route(
             f"{route_id} accion contextual {action}",
             interaction_done(action, route_id, index),
             timeout_s=45,
+            terminal_action=action,
         )
+        if action == "grasp_object":
+            submit("robot, abre la pinza")
+            released = wait_for(
+                f"{route_id} liberacion del objeto",
+                interaction_done("gripper_open", route_id, index),
+                timeout_s=45,
+                terminal_action="gripper_open",
+            )
+            released_extra = released.get("extra") or {}
+            if (
+                released_extra.get("held_object") is not None
+                or released_extra.get("gripper_state") != "open"
+            ):
+                raise RuntimeError(f"La ruta continuo con un objeto sujeto: {released}")
         submit("siguiente objetivo")
 
     final = wait_for(
@@ -165,15 +227,42 @@ def run_route(
             and current.get("phase") == "completed"
             and isinstance(current.get("extra"), dict)
             and current["extra"].get("guided_route_active") is False
+            and current["extra"].get("completed_guided_route_id") == route_id
         ),
         timeout_s=45,
+        terminal_action="guided_demo_route",
     )
     if final.get("can_accept_normal_command") is not True:
         raise RuntimeError(f"El runtime no quedo libre tras {route_id}: {final}")
     print(f"[PASS] Recorrido {route_id} completado y runtime liberado.", flush=True)
 
 
+def verify_guided_cancel() -> None:
+    assert_same_runtime()
+    submit("inicia la ruta guiada de objetos")
+    wait_for(
+        "ruta guiada preparada para cancelar",
+        route_state("guided_objects", 0, "awaiting_choice"),
+    )
+    submit("cancela la demostracion")
+    canceled = wait_for(
+        "cancelacion de ruta guiada",
+        lambda current: (
+            current.get("can_accept_normal_command") is True
+            and isinstance(current.get("extra"), dict)
+            and current["extra"].get("guided_route_active") is False
+        ),
+        timeout_s=30,
+    )
+    if (canceled.get("extra") or {}).get("held_object") is not None:
+        raise RuntimeError(f"La cancelacion dejo un objeto sujeto: {canceled}")
+    print("[PASS] Cancelacion guiada libero ruta, brazo y siguiente orden.", flush=True)
+
+
 initial = state()
+GATEWAY_RUN_ID = str(request_json("/api/status").get("run_id") or "")
+if not GATEWAY_RUN_ID:
+    raise RuntimeError("El gateway no publica un run_id estable para el smoke.")
 if initial.get("available") is not True or initial.get("source") not in {
     "ros_topic",
     "sim_status.action_state",
@@ -205,6 +294,7 @@ if initial.get("phase") not in {"idle", "completed", "failed", "blocked", "cance
         timeout_s=30,
     )
 
+verify_guided_cancel()
 run_route(
     "guided_objects",
     "inicia la ruta guiada de objetos",

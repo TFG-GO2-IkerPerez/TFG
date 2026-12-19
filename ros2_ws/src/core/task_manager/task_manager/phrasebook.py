@@ -48,7 +48,7 @@ LONG_RUNNING_CONFIRMATION_ACTIONS: frozenset[str] = frozenset(
 # runtime, nunca llegada/finalizacion. Reutilizables para cualquier accion larga.
 LONG_RUNNING_CONFIRMATIONS: tuple[str, ...] = (
     "Orden recibida: me pongo en marcha y te aviso cuando termine.",
-    "Recibido. Inicio la maniobra con control de seguridad y te aviso al acabar.",
+    "Recibido. Empiezo ahora y te aviso cuando termine.",
     "En marcha con la orden. Sigo el plan con cuidado y te confirmo al terminar.",
     "Orden aceptada: empiezo ya y te mantengo al tanto hasta el final.",
 )
@@ -72,8 +72,8 @@ INTENT_ACKNOWLEDGEMENTS: tuple[str, ...] = (
 
 NEXT_ACTION_OFFERS: tuple[str, ...] = (
     "Puedes {action}.",
-    "Como siguiente paso, puedes {action}.",
-    "Si te sirve, puedes {action}.",
+    "Cuando quieras, puedes {action}.",
+    "Si lo necesitas, puedes {action}.",
 )
 
 BLOCKED_RESPONSES: tuple[str, ...] = (
@@ -93,6 +93,7 @@ _ACTION_INTENTS: dict[str, str] = {
     "move_backward": "retroceder",
     "turn_left": "girar a la izquierda",
     "turn_right": "girar a la derecha",
+    "approach_marker": "acercarme al marcador",
     "return_home": "volver a la zona segura",
     "find_visual_target": "buscar el objetivo visual",
     "patrol_route": "recorrer la ruta de vigilancia",
@@ -104,8 +105,8 @@ _ACTION_INTENTS: dict[str, str] = {
     "grasp_object": "coger el objeto con cuidado",
     "press_button": "pulsar el boton",
     "take_snapshot": "hacer una foto",
-    "status": "revisar mi estado",
-    "report_status": "revisar mi estado",
+    "status": "conocer mi situacion actual",
+    "report_status": "conocer mi situacion actual",
     "stop": "detenerme",
     "emergency_stop": "aplicar la parada de emergencia",
     "emergency_abort_to_safe_zone": "detener la tarea y volver a la zona segura",
@@ -115,6 +116,7 @@ _ACTION_INTENTS: dict[str, str] = {
     "gripper_close": "cerrar la pinza",
     "inspect": "inspeccionar el objetivo",
     "inspect_marker": "inspeccionar el marcador",
+    "pick_marker_object": "recoger el objeto indicado por el marcador",
 }
 
 _TARGETED_ACTIONS = {
@@ -149,7 +151,7 @@ _NEXT_ACTION_LABELS = {
     "ask_goal": "indicarme un destino",
     "continue_guided_route": "pedirme que siga el recorrido",
     "new_task": "indicarme otra tarea",
-    "report_status": "pedirme el estado",
+    "report_status": "preguntarme como va la tarea",
     "reset_session": "revisar el entorno y reiniciar la sesion",
     "retry_safe": "probar de nuevo cuando sea seguro",
     "return_home": "pedirme que vuelva a la zona segura",
@@ -157,6 +159,38 @@ _NEXT_ACTION_LABELS = {
     "stop": "pedirme que pare",
     "take_snapshot": "pedirme una foto",
 }
+
+_STATUS_ACTIONS = {"status", "report_status"}
+_PHOTO_ACTIONS = {"take_snapshot"}
+_INSPECTION_ACTIONS = {"inspect", "inspect_marker", "inspect_hazard_zone"}
+_APPROACH_ACTIONS = {
+    "approach_marker",
+    "find_visual_target",
+}
+_EXPLORATION_ACTIONS = {"explore_environment"}
+_GUIDED_ROUTE_ACTIONS = {"guided_demo_route", "continue_guided_route"}
+
+_GENERIC_PUBLIC_MESSAGES = {
+    "accion completada.",
+    "accion en curso.",
+    "estado actualizado.",
+    "tarea completada.",
+}
+
+_COMPLETION_CLAIM_MARKERS = (
+    "acabado",
+    "captura guardada",
+    "completad",
+    "foto esta lista",
+    "foto guardada",
+    "he llegado",
+    "he alcanzado",
+    "imagen guardada",
+    "terminad",
+    "ya estoy en",
+    "ya esta hecha",
+    "ya esta listo",
+)
 
 _INTERNAL_ENTITY_MARKERS = (
     "/",
@@ -208,21 +242,22 @@ SYSTEM_READY: tuple[str, ...] = (
 )
 
 CAPABILITIES: tuple[str, ...] = (
-    "Puedo recorrer el laboratorio, vigilar la sala y echarte una mano con el brazo.",
-    "Se desplazarme a puntos conocidos, sacar fotos, inspeccionar objetos y avisarte "
-    "de lo que detecto.",
-    "Puedo acercarme a objetos, hacerles una foto, empujar suave o coger con la pinza "
-    "cuando es seguro.",
-    "Navego, observo con la camara y manipulo objetos ligeros si el entorno esta "
-    "despejado y confirmado.",
+    "Puedo consultar datos confirmados, hacer fotos e inspeccionar sin contacto. "
+    "El movimiento y el brazo dependen del perfil activo y de que la zona sea segura.",
+    "Puedo decirte que objetos tengo localizados y distinguir entre fotografiarlos, "
+    "inspeccionarlos o acercarme sin tocarlos.",
+    "Puedo informar, observar y preparar tareas. Antes de moverme o usar el brazo, "
+    "compruebo que esa accion este disponible.",
+    "Pideme una foto, una inspeccion o los objetos localizados. Si el movimiento esta "
+    "habilitado, tambien puedo acercarme a un objetivo concreto.",
 )
 
 INFO: tuple[str, ...] = (
-    "Estoy junto a la zona de trabajo, a la espera de tus indicaciones.",
-    "Ahora mismo no tengo tarea activa; dime que hacemos y me pongo a ello.",
-    "Te resumo: se donde estoy, que puedo hacer aqui y estoy listo para la siguiente "
-    "orden.",
-    "En espera y atento. Quieres que te diga que objetos veo o que tareas hay aqui?",
+    "Puedo resumirte la tarea activa, la posicion confirmada o los objetos "
+    "localizados. Dime que dato necesitas.",
+    "Puedo consultar la actividad actual sin iniciar ningun movimiento.",
+    "Pideme los datos disponibles, los objetos localizados o las tareas habilitadas.",
+    "Puedo decirte que esta confirmado ahora y separar observacion de movimiento.",
 )
 
 SCAN_FIRST_PROMPTS: tuple[str, ...] = (
@@ -235,8 +270,8 @@ SCAN_FIRST_PROMPTS: tuple[str, ...] = (
 BLOCKED_ALTERNATIVES: tuple[str, ...] = (
     "Ahora no es seguro hacer eso, pero puedo sacarte una foto o inspeccionarlo sin "
     "contacto.",
-    "Prefiero no hacerlo en este estado; puedo darte el estado o esperar a que sea "
-    "seguro.",
+    "Prefiero no hacerlo ahora; puedo hacer una foto o esperar a que la zona sea "
+    "segura.",
     "Eso queda bloqueado por seguridad. Te ofrezco una alternativa de solo lectura.",
     "No puedo con esa accion ahora; dime y la cambio por algo seguro como observar o "
     "informar.",
@@ -251,10 +286,14 @@ COMPLETIONS: tuple[str, ...] = (
 
 # Plantillas con marcadores: el llamante rellena {label}/{position}/{options}.
 OBJECT_DISCOVERED: tuple[str, ...] = (
-    "Veo {label} {position}. Si quieres, me acerco, le hago una foto o lo inspecciono.",
-    "He encontrado {label} {position}. Que prefieres, que lo fotografie o que lo revise?",
-    "Localizado: {label} {position}. Cuando digas, voy hacia el con cuidado.",
-    "Por aqui hay {label} {position}. Puedo aproximarme despacio y mostrartelo.",
+    "Veo {label} {position}. Puedo hacer una foto, revisar sus detalles o acercarme "
+    "sin tocarlo.",
+    "He localizado {label} {position}. Dime si quieres una imagen, una inspeccion o "
+    "que reduzca la distancia.",
+    "Tengo localizado {label} {position}. Puedo observarlo desde aqui o acercarme "
+    "con cuidado.",
+    "Detecto {label} {position}. Una foto guarda la imagen; una inspeccion describe "
+    "lo observado; acercarme implica movimiento.",
 )
 
 AMBIGUOUS: tuple[str, ...] = (
@@ -465,11 +504,129 @@ def blocked_response(
     )
 
 
+def _public_result_detail(
+    payload: Mapping[str, object], *, allow_completion: bool
+) -> str | None:
+    """Select a short public fact, never raw diagnostics or generic filler."""
+
+    for field in ("public_message", "message"):
+        text = " ".join(str(payload.get(field) or "").strip().split())
+        lowered = text.lower()
+        if (
+            not text
+            or len(text) > 480
+            or lowered in _GENERIC_PUBLIC_MESSAGES
+            or any(marker in lowered for marker in _INTERNAL_ENTITY_MARKERS)
+            or (
+                not allow_completion
+                and any(marker in lowered for marker in _COMPLETION_CLAIM_MARKERS)
+            )
+        ):
+            continue
+        return text if text.endswith((".", "?", "!")) else f"{text}."
+    return None
+
+
+def _default_next_action(phase: str, action: str) -> str:
+    if phase == "completed":
+        if action in _PHOTO_ACTIONS:
+            return "pedirme que inspeccione el mismo objetivo"
+        if action in _INSPECTION_ACTIONS:
+            return "pedirme una foto del objetivo"
+        if action in _APPROACH_ACTIONS:
+            return "pedirme una foto desde la nueva posicion"
+        return "indicarme otra tarea"
+    if phase == "failed":
+        if action in _STATUS_ACTIONS:
+            return "volver a preguntarme dentro de unos segundos"
+        if action in _PHOTO_ACTIONS:
+            return "pedirme que repita la foto"
+        if action in _INSPECTION_ACTIONS:
+            return "indicarme otro objetivo para revisar"
+        if action in _APPROACH_ACTIONS:
+            return "indicarme otro objetivo o pedirme que mire alrededor"
+        return "indicarme una alternativa concreta"
+    return {
+        "blocked": "pedirme una alternativa segura",
+        "canceled": "indicarme otra tarea",
+        "awaiting_choice": "indicarme como quieres continuar",
+        "idle": "indicarme una tarea",
+    }.get(phase, "preguntarme como va la tarea")
+
+
+def _completed_response(
+    *,
+    action: str,
+    intent: str,
+    detail: str | None,
+    next_action: str,
+    key: object,
+) -> str:
+    if action in _STATUS_ACTIONS:
+        result = detail or (
+            "La consulta ha terminado, pero no hay datos confirmados que describir."
+        )
+    elif action in _PHOTO_ACTIONS:
+        result = detail or "La foto esta lista."
+        if detail and not any(
+            token in detail.lower() for token in ("foto", "imagen", "captura")
+        ):
+            result = f"La foto esta lista. {detail}"
+    elif action in _INSPECTION_ACTIONS:
+        result = detail or f"He terminado de {intent}."
+        if detail and not any(
+            token in detail.lower()
+            for token in ("inspeccion", "inspeccionado", "revis")
+        ):
+            result = f"La inspeccion ha terminado. {detail}"
+    elif action in _APPROACH_ACTIONS:
+        result = detail or f"He terminado de {intent}."
+    elif action in _EXPLORATION_ACTIONS:
+        result = detail or "He terminado de recorrer el entorno."
+    elif action in _GUIDED_ROUTE_ACTIONS:
+        result = detail or "El recorrido guiado ha terminado."
+    elif action == "stop":
+        result = "La parada esta confirmada."
+    elif action == "emergency_abort_to_safe_zone":
+        result = "La tarea anterior esta detenida y he llegado a la zona segura."
+    else:
+        return pick(COMPLETED_STATE_RESPONSES, key=key).format(
+            intent=intent,
+            next_action=next_action,
+        )
+    return f"{result} {next_action}".strip()
+
+
+def _action_progress(action: str, phase: str) -> str | None:
+    if action in _STATUS_ACTIONS:
+        return "Estoy consultando los datos disponibles."
+    if action in _PHOTO_ACTIONS:
+        return "Estoy preparando la camara y la captura."
+    if action in _INSPECTION_ACTIONS:
+        return "Estoy observando el objetivo sin tocarlo."
+    if action in _APPROACH_ACTIONS and phase == "navigating":
+        return "Estoy acercandome al objetivo sin tocarlo."
+    if action in _EXPLORATION_ACTIONS:
+        if phase == "dwell":
+            return "Estoy observando esta zona antes de continuar el recorrido."
+        return "Estoy recorriendo el entorno y comprobando lo que encuentro."
+    if action in _GUIDED_ROUTE_ACTIONS:
+        return "Estoy recorriendo el siguiente tramo de la demostracion."
+    if action == "stop":
+        return "Estoy aplicando la parada y esperando su confirmacion."
+    if action == "emergency_abort_to_safe_zone":
+        if phase == "navigating":
+            return "Estoy volviendo a la zona segura."
+        return "Estoy deteniendo la tarea activa antes de volver a la zona segura."
+    return _PHASE_PROGRESS.get(phase)
+
+
 def action_state_response(
     state: Mapping[str, object] | None,
     *,
     key: object | None = None,
     blocked_explanation: str | None = None,
+    blocked_next_action: str | None = None,
 ) -> str:
     """Describe action progress truthfully from the public action-state contract."""
 
@@ -500,24 +657,23 @@ def action_state_response(
         if isinstance(suggested, Sequence) and not isinstance(suggested, (str, bytes))
         else None
     )
-    default_next_actions = {
-        "completed": "indicarme otra tarea",
-        "blocked": "pedirme una alternativa segura",
-        "failed": "pedirme el estado",
-        "canceled": "indicarme otra tarea",
-        "awaiting_choice": "indicarme como quieres continuar",
-        "idle": "indicarme una tarea",
-    }
     next_action = next_action_offer(
         suggested_actions,
         key=f"{response_key}:next",
-        default=default_next_actions.get(phase, "pedirme el estado"),
+        default=_default_next_action(phase, action),
+    )
+    public_detail = _public_result_detail(
+        payload,
+        allow_completion=phase == "completed",
     )
 
     if phase == "completed":
-        return pick(COMPLETED_STATE_RESPONSES, key=response_key).format(
+        return _completed_response(
+            action=action,
             intent=intent,
+            detail=public_detail,
             next_action=next_action,
+            key=response_key,
         )
 
     if phase == "blocked":
@@ -527,17 +683,41 @@ def action_state_response(
         )
         return blocked_response(
             explanation,
-            next_action,
+            blocked_next_action or next_action,
             key=response_key,
         )
 
     if phase == "failed":
-        return (
-            f"No he podido seguir con la tarea de {intent}. Estoy detenido. "
-            f"{next_action}"
-        )
+        if action == "stop":
+            return (
+                "La parada no esta confirmada. No des otra orden de movimiento; "
+                "comprueba que el robot este quieto."
+            )
+        if action == "emergency_abort_to_safe_zone":
+            return (
+                "No puedo confirmar que el robot haya llegado a la zona segura. "
+                "No des otra orden de movimiento; comprueba que el robot este quieto."
+            )
+        if public_detail:
+            return f"{public_detail} {next_action}".strip()
+        return f"No he podido seguir con la tarea de {intent}. " f"{next_action}"
 
     if phase == "canceled":
+        if action == "stop":
+            return public_detail or (
+                "Me he detenido y la tarea anterior queda cancelada. "
+                "Puedes indicarme otra tarea."
+            )
+        if action == "emergency_abort_to_safe_zone":
+            return (
+                "La vuelta a la zona segura se ha cancelado. "
+                "No puedo confirmar que el robot haya llegado."
+            )
+        if action in _GUIDED_ROUTE_ACTIONS:
+            return (
+                "He cancelado el recorrido guiado. No avanzare al siguiente punto. "
+                f"{next_action}"
+            )
         return (
             f"He cancelado la tarea de {intent}. No voy a continuar con ella. "
             f"{next_action}"
@@ -546,18 +726,23 @@ def action_state_response(
     if phase == "emergency_stopped":
         return (
             "La tarea se ha detenido por una parada de emergencia. "
-            "Revisa el entorno antes de pedirme el estado."
+            "Revisa el entorno antes de dar otra orden."
         )
 
     if phase == "awaiting_choice":
+        if action in _GUIDED_ROUTE_ACTIONS:
+            return (
+                "El recorrido esta en pausa. Di 'siguiente' para continuar o "
+                "'cancela la demostracion' para terminarlo."
+            )
         return f"Necesito que elijas el siguiente paso antes de seguir. {next_action}"
 
     if phase == "idle":
         return f"No tengo ninguna tarea activa. {next_action}"
 
-    progress = _PHASE_PROGRESS.get(phase)
+    progress = _action_progress(action, phase)
     if progress is None:
-        return "No puedo confirmar el progreso actual. Puedes pedirme el estado."
+        return "No puedo confirmar el progreso actual. Preguntame como va la tarea."
     acknowledgement = pick(INTENT_ACKNOWLEDGEMENTS, key=response_key).format(
         intent=intent
     )

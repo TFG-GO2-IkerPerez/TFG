@@ -300,12 +300,17 @@ SCENARIO_ENTITIES: dict[str, dict[str, list[str]]] = {
             "inspection_station",
             "pickup_station",
             "charging_station",
+            "hazard_dump",
+            "obstacle_labyrinth",
             "checkpoint_32",
             "yellow_target",
         ],
         "objects": _ALL_OBJECTS,
     },
-    "lab_stress": {"stations": _ALL_STATIONS, "objects": _ALL_OBJECTS},
+    "lab_stress": {
+        "stations": ["safe_zone", "obstacle_labyrinth", "checkpoint_32"],
+        "objects": ["box_blue"],
+    },
 }
 DEFAULT_SCENARIO = "lab_semantic"
 

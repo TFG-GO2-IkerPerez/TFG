@@ -5,8 +5,10 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 profile="${TFG_TARGET_MODE:-HARDWARE_SAFE_LAB}"
 backend="${TFG_PERCEPTION_BACKEND:-yolo26}"
 baseline_weights="$repo_root/.deps/perception/yolo26n.pt"
+prompted_lab_weights="$repo_root/.deps/perception/yoloe-26s-seg-lab-prompts.pt"
 canonical_manifest="$repo_root/.deps/perception/deployment/deployment_manifest.json"
 weights="${TFG_YOLO26_WEIGHTS:-}"
+model_profile="${TFG_YOLO26_MODEL:-}"
 manifest="${TFG_YOLO26_DEPLOYMENT_MANIFEST:-}"
 config="$repo_root/config/perception/yolo26.yaml"
 log_dir="${TFG_PERCEPTION_LOG_DIR:-$repo_root/var/perception}"
@@ -16,10 +18,15 @@ env_lock="${TFG_YOLO26_ENV_LOCK:-$repo_root/.deps/perception/perception-env-lock
 preload_report="${TFG_YOLO26_PRELOAD_REPORT:-$log_dir/candidate_preload.json}"
 startup_evidence="${TFG_YOLO26_STARTUP_EVIDENCE:-$log_dir/startup_readiness.json}"
 startup_timeout_s="${TFG_YOLO26_STARTUP_TIMEOUT_S:-45}"
+annotated_output_topic="${TFG_PERCEPTION_ANNOTATED_TOPIC:-/tfg/perception/annotated}"
+require_annotated="${TFG_PERCEPTION_REQUIRE_ANNOTATED:-false}"
 image_topic="${TFG_PERCEPTION_IMAGE_TOPIC:-}"
 depth_topic="${TFG_PERCEPTION_DEPTH_TOPIC:-}"
 camera_info_topic="${TFG_PERCEPTION_CAMERA_INFO_TOPIC:-}"
 camera_frame="${TFG_PRIMARY_CAMERA_FRAME_ID:-}"
+base_frame="${TFG_PERCEPTION_BASE_FRAME:-}"
+robot_pose_health_topic="${TFG_PERCEPTION_ROBOT_POSE_HEALTH_TOPIC:-}"
+robot_pose_max_health_age_s="${TFG_PERCEPTION_ROBOT_POSE_MAX_HEALTH_AGE_S:-1.0}"
 scan_topic="${TFG_PERCEPTION_SCAN_TOPIC:-/scan}"
 camera_source_mode="${TFG_PERCEPTION_CAMERA_SOURCE_MODE:-}"
 camera_alias="${TFG_PRIMARY_CAMERA_ALIAS:-}"
@@ -40,6 +47,7 @@ Uso:
 Opciones:
   --profile HARDWARE_SAFE_LAB|HARDWARE_MICRO_LAB|HARDWARE_MAPPED_LAB|HARDWARE_ARM_LAB|HARDWARE_FULL_LAB|SIMULATION
   --backend yolo26|mock
+  --model yolo26n|yolo26s|yoloe26s_lab
   --weights RUTA
   --manifest RUTA
   --config RUTA
@@ -49,6 +57,9 @@ Opciones:
   --depth-topic TOPIC
   --camera-info-topic TOPIC
   --camera-frame FRAME
+  --base-frame FRAME
+  --robot-pose-health-topic TOPIC
+  --robot-pose-max-health-age SEGUNDOS
   --scan-topic TOPIC
   --camera-source-mode co_located|external_rgbd_map
   --camera-alias ALIAS
@@ -61,6 +72,8 @@ Opciones:
   --lidar-camera-yaw-deg GRADOS
   --startup-timeout SEGUNDOS
   --startup-evidence RUTA
+  --annotated-output-topic TOPIC
+  --require-annotated
   --synthetic-release
 
 Regla:
@@ -70,6 +83,8 @@ Regla:
   HARDWARE_ARM_LAB es un alias historico D1 solo simulado: permite observacion de base/camara, no movimiento de brazo.
   Si existe el bundle canonico aceptado, se selecciona y precarga su artefacto PyTorch.
   El arranque solo pasa tras publicar inventario y health en los topicos canonicos.
+  La imagen anotada es diagnostica; --require-annotated la convierte en requisito
+  unicamente para grabaciones o smokes que necesiten evidencia visual.
   --synthetic-release solo valida contratos offline con SIMULATION + mock; no es evidencia hardware.
   auto usa CUDA solo si el entorno preparado la confirma; en otro caso usa CPU.
   LiDAR no aporta poses hasta activar tambien una calibracion medida y validada.
@@ -84,6 +99,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --backend)
       backend="${2:?Falta backend}"
+      shift 2
+      ;;
+    --model)
+      model_profile="${2:?Falta perfil de modelo}"
       shift 2
       ;;
     --weights)
@@ -120,6 +139,18 @@ while [[ $# -gt 0 ]]; do
       ;;
     --camera-frame)
       camera_frame="${2:?Falta frame de camara}"
+      shift 2
+      ;;
+    --base-frame)
+      base_frame="${2:?Falta frame de base}"
+      shift 2
+      ;;
+    --robot-pose-health-topic)
+      robot_pose_health_topic="${2:?Falta topic de health de pose}"
+      shift 2
+      ;;
+    --robot-pose-max-health-age)
+      robot_pose_max_health_age_s="${2:?Falta vigencia de health de pose}"
       shift 2
       ;;
     --scan-topic)
@@ -170,6 +201,14 @@ while [[ $# -gt 0 ]]; do
       startup_evidence="${2:?Falta ruta de evidencia}"
       shift 2
       ;;
+    --annotated-output-topic)
+      annotated_output_topic="${2:?Falta topic de imagen anotada}"
+      shift 2
+      ;;
+    --require-annotated)
+      require_annotated="true"
+      shift
+      ;;
     --synthetic-release)
       synthetic_release="yes"
       shift
@@ -185,6 +224,11 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "${base_frame,,}" == *_orbital_base && -z "$robot_pose_health_topic" ]]; then
+  echo "Un frames.base orbital exige --robot-pose-health-topic fresco y correlacionado." >&2
+  exit 2
+fi
 
 mkdir -p "$log_dir" "$(dirname "$pid_file")"
 
@@ -317,7 +361,18 @@ if [[ -z "$weights" ]]; then
     fi
     echo "[TFG] Candidato YOLO26 final seleccionado: $weights"
   else
-    weights="$baseline_weights"
+    if [[ "$profile" == "HARDWARE_SAFE_LAB" && -s "$prompted_lab_weights" ]]; then
+      weights="$prompted_lab_weights"
+    else
+      weights="$baseline_weights"
+    fi
+  fi
+fi
+if [[ -z "$model_profile" ]]; then
+  if [[ "$(basename "$weights")" == yoloe-* ]]; then
+    model_profile="yoloe26s_lab"
+  else
+    model_profile="yolo26n"
   fi
 fi
 
@@ -335,6 +390,10 @@ if ! lidar_enabled="$(normalize_bool "$lidar_enabled")"; then
 fi
 if ! lidar_calibration_validated="$(normalize_bool "$lidar_calibration_validated")"; then
   echo "TFG_PERCEPTION_LIDAR_CALIBRATION_VALIDATED debe ser true o false." >&2
+  exit 2
+fi
+if ! require_annotated="$(normalize_bool "$require_annotated")"; then
+  echo "TFG_PERCEPTION_REQUIRE_ANNOTATED debe ser true o false." >&2
   exit 2
 fi
 if [[ -n "$depth_aligned_to_color" ]] && \
@@ -515,16 +574,26 @@ capture_canonical_topic() {
       "$topic" std_msgs/msg/String >"$output" 2>"${output}.stderr"
 }
 
+capture_image_header_topic() {
+  local topic="$1"
+  local output="$2"
+  timeout --foreground --kill-after=1s "$startup_timeout_s" \
+    ros2 topic echo --once --field header.frame_id \
+      "$topic" sensor_msgs/msg/Image >"$output" 2>"${output}.stderr"
+}
+
 write_startup_evidence() {
   local inventory_capture="$1"
   local health_capture="$2"
-  local movement_required="$3"
+  local annotated_capture="$3"
+  local movement_required="$4"
   local python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
   [[ -x "$python_bin" ]] || python_bin="python3"
   "$python_bin" - \
     "$startup_evidence" "$inventory_capture" "$health_capture" \
     "$profile" "$backend" "$weights" "$manifest" "$preload_report" \
-    "$movement_required" <<'PY'
+    "$movement_required" "$annotated_capture" "$annotated_output_topic" \
+    "$model_profile" "$require_annotated" <<'PY'
 from __future__ import annotations
 
 import ast
@@ -546,6 +615,10 @@ from typing import Any
     manifest_raw,
     preload_raw,
     movement_required_raw,
+    annotated_raw,
+    annotated_topic,
+    model_profile,
+    require_annotated_raw,
 ) = sys.argv[1:]
 output = Path(output_raw)
 inventory_path = Path(inventory_raw)
@@ -554,6 +627,8 @@ weights = Path(weights_raw)
 manifest = Path(manifest_raw)
 preload_path = Path(preload_raw)
 movement_required = movement_required_raw == "true"
+require_annotated = require_annotated_raw == "true"
+annotated_path = Path(annotated_raw)
 failures: list[str] = []
 
 
@@ -608,6 +683,25 @@ if health.get("schema") != "tfg.perception.health.v1":
     failures.append("health schema is not tfg.perception.health.v1")
 if health.get("profile") != profile:
     failures.append("health profile does not match the requested startup profile")
+if health.get("backend") != model_profile:
+    failures.append("health backend does not match the requested model profile")
+visualization = health.get("visualization")
+annotated_healthy = not (
+    not isinstance(visualization, dict)
+    or visualization.get("annotated_enabled") is not True
+    or visualization.get("annotated_topic") != annotated_topic
+    or visualization.get("last_error") is not None
+)
+if require_annotated and not annotated_healthy:
+    failures.append("health does not attest a healthy annotated image stream")
+try:
+    annotated_header = annotated_path.read_text(encoding="utf-8").strip()
+except OSError as exc:
+    annotated_header = ""
+    if require_annotated:
+        failures.append(f"annotated image publication was not captured: {exc}")
+if require_annotated and not annotated_header:
+    failures.append("annotated image publication was empty")
 signals = health.get("signals")
 if not isinstance(signals, dict) or signals.get("model_loaded") is not True:
     failures.append("health does not attest a loaded perception model")
@@ -669,11 +763,15 @@ payload = {
     "profile": profile,
     "backend": backend,
     "movement_readiness_required": movement_required,
+    "annotated_required": require_annotated,
     "canonical_topics": {
         "inventory": "/tfg/perception/detections",
         "health": "/tfg/perception/health",
+        "annotated": annotated_topic,
     },
     "canonical_publication_observed": bool(inventory) and bool(health),
+    "annotated_publication_observed": bool(annotated_header),
+    "annotated_healthy": annotated_healthy,
     "hardware_readiness_evidence": hardware_profile,
     "hardware_ready": hardware_profile and strict_hardware_ready and not failures,
     "candidate": candidate,
@@ -706,17 +804,26 @@ args=(
   "config:=$config"
   "deployment_profile:=$profile"
   "backend:=$backend"
+  "model:=$model_profile"
   "weights_path:=$weights"
   "device:=$device"
   "scan_topic:=$scan_topic"
   "lidar_enabled:=$lidar_enabled"
   "lidar_calibration_validated:=$lidar_calibration_validated"
   "lidar_camera_to_scan_yaw_deg:=$lidar_camera_to_scan_yaw_deg"
+  "annotated_output_topic:=$annotated_output_topic"
+  "annotated_enabled:=true"
 )
 [[ -n "$image_topic" ]] && args+=("image_topic:=$image_topic")
 [[ -n "$depth_topic" ]] && args+=("depth_topic:=$depth_topic")
 [[ -n "$camera_info_topic" ]] && args+=("camera_info_topic:=$camera_info_topic")
 [[ -n "$camera_frame" ]] && args+=("camera_frame:=$camera_frame")
+[[ -n "$base_frame" ]] && args+=("base_frame:=$base_frame")
+[[ -n "$robot_pose_health_topic" ]] && args+=(
+  "robot_pose_health_topic:=$robot_pose_health_topic"
+  "robot_pose_max_health_age_s:=$robot_pose_max_health_age_s"
+  "robot_pose_require_health:=true"
+)
 [[ -n "$camera_source_mode" ]] && args+=("camera_source_mode:=$camera_source_mode")
 [[ -n "$camera_alias" ]] && args+=("camera_alias:=$camera_alias")
 [[ -n "$camera_map_revision" ]] && args+=("camera_map_revision:=$camera_map_revision")
@@ -751,13 +858,18 @@ cleanup_failed_startup() {
 
 inventory_capture="$log_dir/startup_inventory.txt"
 health_capture="$log_dir/startup_health.txt"
+annotated_capture="$log_dir/startup_annotated_frame.txt"
 inventory_captured="yes"
 health_captured="yes"
+annotated_captured="yes"
 if ! capture_canonical_topic "/tfg/perception/detections" "$inventory_capture"; then
   inventory_captured="no"
 fi
 if ! capture_canonical_topic "/tfg/perception/health" "$health_capture"; then
   health_captured="no"
+fi
+if ! capture_image_header_topic "$annotated_output_topic" "$annotated_capture"; then
+  annotated_captured="no"
 fi
 
 movement_required="false"
@@ -769,10 +881,16 @@ esac
 
 evidence_valid="yes"
 if ! write_startup_evidence \
-  "$inventory_capture" "$health_capture" "$movement_required"; then
+  "$inventory_capture" "$health_capture" "$annotated_capture" \
+  "$movement_required"; then
   evidence_valid="no"
 fi
+annotated_gate_failed="no"
+if [[ "$require_annotated" == "true" && "$annotated_captured" != "yes" ]]; then
+  annotated_gate_failed="yes"
+fi
 if [[ "$inventory_captured" != "yes" || "$health_captured" != "yes" || \
+  "$annotated_gate_failed" == "yes" || \
   "$evidence_valid" != "yes" ]]; then
   cleanup_failed_startup
   echo "[FAIL] Percepcion sin evidencia canonica valida; proceso detenido." >&2

@@ -21,8 +21,57 @@ if [[ "${VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_FORMAT:-}" != "ollama_chat" ]]
   exit 0
 fi
 
+python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
+if [[ ! -x "$python_bin" ]]; then
+  python_bin="python3"
+fi
+
+# A launcher-owned model must remain resident after this diagnostic smoke. The
+# smoke only unloads a model it had to warm itself.
+local_model_was_preloaded=0
+if ENDPOINT="${VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_ENDPOINT}" \
+  MODEL_NAME="${VOICE_GATEWAY_SEMANTIC_INTERPRETER_LOCAL_MODEL}" \
+  "$python_bin" - <<'PY'
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.request
+
+
+endpoint = os.environ["ENDPOINT"]
+model = os.environ["MODEL_NAME"]
+ps_endpoint = endpoint.rsplit("/api/chat", 1)[0] + "/api/ps"
+try:
+    with urllib.request.urlopen(ps_endpoint, timeout=1.0) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+except (OSError, ValueError, json.JSONDecodeError, urllib.error.URLError):
+    raise SystemExit(1)
+
+models = payload.get("models") if isinstance(payload, dict) else []
+loaded = any(
+    isinstance(item, dict)
+    and (
+        str(item.get("name") or item.get("model") or "") == model
+        or (
+            ":" not in model
+            and str(item.get("name") or item.get("model") or "")
+            == f"{model}:latest"
+        )
+    )
+    for item in models
+)
+raise SystemExit(0 if loaded else 1)
+PY
+then
+  local_model_was_preloaded=1
+fi
+
 cleanup() {
-  "$repo_root/scripts/stop_local_semantic_model.sh" >/dev/null 2>&1 || true
+  if [[ "$local_model_was_preloaded" != "1" ]]; then
+    "$repo_root/scripts/stop_local_semantic_model.sh" >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT
 
@@ -32,11 +81,6 @@ export TFG_REPO_ROOT="$repo_root"
 export VOICE_GATEWAY_TRANSCRIBER="mock"
 export VOICE_GATEWAY_USE_ROS_ORCHESTRATOR="0"
 export PYTHONPATH="$repo_root/ros2_ws/src/bridges/perception_bridge:$repo_root/ros2_ws/src/apps/voice_gateway:$repo_root/ros2_ws/src/core/intent_parser:$repo_root/ros2_ws/src/core/safety_supervisor:$repo_root/ros2_ws/src/core/task_manager:$repo_root/ros2_ws/src/mocks/mock_hw:${PYTHONPATH:-}"
-
-python_bin="${PYTHON:-$repo_root/.venv/bin/python}"
-if [[ ! -x "$python_bin" ]]; then
-  python_bin="python3"
-fi
 
 "$python_bin" - <<'PY'
 from __future__ import annotations
@@ -94,6 +138,17 @@ app.state.perception_inventory_store.update(
         "available": True,
         "detections": [
             {
+                "object_id": "ball_orange_1",
+                "object_class": "ball",
+                "color": "orange",
+                "confidence": 0.94,
+                "validated": True,
+                "localized": True,
+                "approach_goal": {"x_m": 0.4, "y_m": -0.8, "yaw_deg": -30.0},
+                "distance_m": 1.0,
+                "bearing_deg": -18.0,
+            },
+            {
                 "object_id": "bottle_green_1",
                 "object_class": "bottle",
                 "color": "green",
@@ -108,57 +163,99 @@ app.state.perception_inventory_store.update(
     }
 )
 client = Client(app)
-response = client.post(
-    "/api/semantic-interpret",
-    json={"text": "toma una postal del recipiente esmeralda"},
+
+cases = (
+    (
+        "reduce la separacion respecto al esferico naranja",
+        "approach",
+        "find_visual_target",
+        "ball",
+        "orange",
+        "ball_orange_1",
+    ),
+    (
+        "empuja suavemente el esferico naranja",
+        "push",
+        "push_object",
+        "ball",
+        "orange",
+        "ball_orange_1",
+    ),
+    (
+        "retrata el contenedor esmeralda",
+        "take_snapshot",
+        "take_snapshot",
+        "bottle",
+        "green",
+        "bottle_green_1",
+    ),
 )
-if response.status_code != 200:
-    fail(f"HTTP inesperado: {response.status_code}")
-payload = response.json()
-provider = payload.get("provider", {})
-candidate = payload.get("candidate", {})
-validation = payload.get("validation", {})
-if provider.get("active_backend") != "local_model":
-    fail(f"el fallback local no recupero la frase: {provider}")
-if provider.get("cloud", {}).get("attempted"):
-    fail(f"Gemini no debe usarse en este smoke: {provider}")
-if validation.get("schema_status") != "ok" or validation.get("policy_status") != "ok":
-    fail(f"candidato local invalido: {validation}")
-if candidate.get("requested_action") != "take_snapshot":
-    fail(f"accion local inesperada: {candidate}")
-semantic_object = candidate.get("object") or {}
-if semantic_object.get("class") != "bottle" or semantic_object.get("color") != "green":
-    fail(f"objeto local inesperado: {candidate}")
-if semantic_object.get("object_id") != "bottle_green_1":
-    fail(f"el modelo no se limito al inventario validado: {candidate}")
-context = payload.get("semantic_context", {})
-context_object = (context.get("inventory", {}).get("objects") or [{}])[0]
-if any(key in context_object for key in ("x_m", "y_m", "distance_m", "bearing_deg")):
-    fail(f"la instantanea expuso geometria al modelo: {context_object}")
-safety = candidate.get("safety") or {}
-if safety.get("may_publish_ros") or safety.get("may_call_task_manager"):
-    fail(f"el modelo cruza la frontera no ejecutora: {safety}")
-command_response = client.post(
-    "/api/text-command",
-    json={
-        "text": "toma una postal del recipiente esmeralda",
-        "auto_confirm": True,
-        "source": "semantic_local_live_smoke",
-    },
-)
-if command_response.status_code != 200:
-    fail(f"recuperacion local no llego al comando simulado: {command_response.status_code}")
-command_payload = command_response.json()
-recovery = command_payload.get("semantic_recovery", {})
-if not recovery.get("applied") or recovery.get("active_backend") != "local_model":
-    fail(f"recuperacion local inesperada: {recovery}")
-if command_payload.get("command", {}).get("action") != "take_snapshot":
-    fail(f"accion simulada inesperada: {command_payload}")
-if command_payload.get("outcome", {}).get("executed") is not True:
-    fail(f"el runtime mock no confirmo la accion: {command_payload}")
-print(
-    "[PASS] semantic local live: "
-    f"backend={provider.get('active_backend')} action={candidate.get('requested_action')} "
-    "recovery=mock_runtime"
-)
+
+for (
+    text,
+    expected_action,
+    expected_command_action,
+    expected_class,
+    expected_color,
+    expected_id,
+) in cases:
+    response = client.post("/api/semantic-interpret", json={"text": text})
+    if response.status_code != 200:
+        fail(f"HTTP inesperado para {text!r}: {response.status_code}")
+    payload = response.json()
+    provider = payload.get("provider", {})
+    candidate = payload.get("candidate", {})
+    validation = payload.get("validation", {})
+    if provider.get("active_backend") != "local_model":
+        fail(f"el fallback local no recupero {text!r}: {provider}")
+    if provider.get("cloud", {}).get("attempted"):
+        fail(f"Gemini no debe usarse en este smoke: {provider}")
+    if validation.get("schema_status") != "ok" or validation.get("policy_status") != "ok":
+        fail(f"candidato local invalido para {text!r}: {validation}")
+    if candidate.get("requested_action") != expected_action:
+        fail(f"accion local inesperada para {text!r}: {candidate}")
+    semantic_object = candidate.get("object") or {}
+    if (
+        semantic_object.get("class") != expected_class
+        or semantic_object.get("color") != expected_color
+        or semantic_object.get("object_id") != expected_id
+    ):
+        fail(f"objeto local inesperado para {text!r}: {candidate}")
+    context_objects = payload.get("semantic_context", {}).get("inventory", {}).get("objects") or []
+    if any(
+        key in context_object
+        for context_object in context_objects
+        for key in ("x_m", "y_m", "distance_m", "bearing_deg")
+    ):
+        fail(f"la instantanea expuso geometria al modelo: {context_objects}")
+    safety = candidate.get("safety") or {}
+    if safety.get("may_publish_ros") or safety.get("may_call_task_manager"):
+        fail(f"el modelo cruza la frontera no ejecutora: {safety}")
+
+    command_response = client.post(
+        "/api/text-command",
+        json={
+            "text": text,
+            "auto_confirm": True,
+            "source": "semantic_local_live_smoke",
+        },
+    )
+    if command_response.status_code != 200:
+        fail(
+            "recuperacion local no llego al comando simulado para "
+            f"{text!r}: {command_response.status_code}"
+        )
+    command_payload = command_response.json()
+    recovery = command_payload.get("semantic_recovery", {})
+    if not recovery.get("applied") or recovery.get("active_backend") != "local_model":
+        fail(f"recuperacion local inesperada para {text!r}: {recovery}")
+    if command_payload.get("command", {}).get("action") != expected_command_action:
+        fail(f"accion simulada inesperada para {text!r}: {command_payload}")
+    if command_payload.get("outcome", {}).get("executed") is not True:
+        fail(f"el runtime mock no confirmo {text!r}: {command_payload}")
+    print(
+        "[PASS] semantic local live: "
+        f"backend={provider.get('active_backend')} action={expected_action} "
+        f"object={expected_id} recovery=mock_runtime"
+    )
 PY

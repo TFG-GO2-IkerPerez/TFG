@@ -4,7 +4,10 @@ The tool is intentionally read-only with respect to robot control. A ROS source
 creates one ``sensor_msgs/msg/Image`` subscription and never publishes, calls a
 service, or sends an action. A directory source only reads image files. Captures
 are rate/duration bounded, staged atomically and accompanied by provenance
-hashes. Capturing the ``person`` class requires an explicit consent record.
+hashes. Every captured frame is private diagnostic evidence: an RGB image can
+contain a person even when ``person`` is not a target class. The tool never
+authorizes sharing or external use. Capturing ``person`` as a target class
+requires an explicit consent record.
 """
 
 from __future__ import annotations
@@ -57,6 +60,7 @@ MAX_DURATION_SECONDS = 3600.0
 MAX_FRAMES = 50000
 _SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
 _FORBIDDEN_TOPIC_TOKENS = ("cmd_vel", "command", "control", "action", "trajectory")
+QOS_RELIABILITY_CHOICES = {"auto", "reliable", "best_effort"}
 
 
 class CaptureError(ValueError):
@@ -74,6 +78,7 @@ class CaptureRequest:
     ros_topic: str | None = None
     session_config: Path | None = None
     person_consent: Path | None = None
+    qos_reliability: str = "auto"
 
     @property
     def source_kind(self) -> str:
@@ -100,6 +105,14 @@ class StoredFrame:
             "sha256": self.sha256,
             "source_name": self.source_name,
         }
+
+
+class RosCapturedFrames(list[StoredFrame]):
+    """Read-only ROS frames with the subscription QoS used to receive them."""
+
+    def __init__(self, frames: Iterable[StoredFrame], *, qos_reliability: str) -> None:
+        super().__init__(frames)
+        self.qos_reliability = qos_reliability
 
 
 def _utc_now() -> datetime:
@@ -193,6 +206,13 @@ def validate_ros_topic(topic: str) -> str:
     return normalized
 
 
+def validate_qos_reliability(value: str) -> str:
+    normalized = value.strip().lower()
+    if normalized not in QOS_RELIABILITY_CHOICES:
+        raise CaptureError("qos_reliability must be auto, reliable or best_effort")
+    return normalized
+
+
 def _default_session_id(now: datetime | None = None) -> str:
     value = now or _utc_now()
     return value.astimezone(timezone.utc).strftime("yolo26-lab-%Y%m%dT%H%M%SZ")
@@ -263,6 +283,7 @@ def build_request(
     session_id: str | None = None,
     session_config: Path | None = None,
     person_consent: Path | None = None,
+    qos_reliability: str | None = None,
 ) -> CaptureRequest:
     config: dict[str, Any] = {}
     if session_config is not None:
@@ -301,6 +322,10 @@ def build_request(
         if duration_seconds is not None
         else capture_config.get("duration_seconds", DEFAULT_DURATION_SECONDS)
     )
+    configured_qos = capture_config.get("qos_reliability", "auto")
+    effective_qos = validate_qos_reliability(
+        qos_reliability if qos_reliability is not None else str(configured_qos)
+    )
     validate_limits(effective_fps, effective_duration)
     effective_session_id = validate_session_id(
         session_id or str(config.get("session_id", "")).strip() or _default_session_id()
@@ -324,6 +349,7 @@ def build_request(
         person_consent=(
             person_consent.expanduser().resolve() if person_consent else None
         ),
+        qos_reliability=effective_qos,
     )
     if request.output.exists():
         raise CaptureError(f"output path must not already exist: {request.output}")
@@ -450,7 +476,13 @@ def capture_ros_topic(
         raise CaptureError("ROS capture requires ros_topic")
     try:
         import rclpy
-        from rclpy.qos import qos_profile_sensor_data
+        from rclpy.qos import (
+            DurabilityPolicy,
+            HistoryPolicy,
+            QoSProfile,
+            ReliabilityPolicy,
+            qos_profile_sensor_data,
+        )
         from sensor_msgs.msg import Image
     except ImportError as exc:
         raise CaptureError(
@@ -459,13 +491,41 @@ def capture_ros_topic(
 
     frames: list[StoredFrame] = []
     callback_errors: list[Exception] = []
-    interval = 1.0 / request.fps
-    started = clock()
-    last_capture = started - interval
     initialized_here = not rclpy.ok()
     if initialized_here:
         rclpy.init(args=None)
     node = rclpy.create_node("tfg_yolo26_dataset_capture")
+
+    resolved_qos_reliability = request.qos_reliability
+    if resolved_qos_reliability == "auto":
+        discovery_deadline = clock() + min(1.0, request.duration_seconds * 0.25)
+        publisher_infos: list[Any] = []
+        while clock() < discovery_deadline:
+            publisher_infos = list(node.get_publishers_info_by_topic(request.ros_topic))
+            if publisher_infos:
+                break
+            rclpy.spin_once(node, timeout_sec=0.05)
+        if publisher_infos and all(
+            info.qos_profile.reliability == ReliabilityPolicy.RELIABLE
+            for info in publisher_infos
+        ):
+            resolved_qos_reliability = "reliable"
+        else:
+            resolved_qos_reliability = "best_effort"
+
+    if resolved_qos_reliability == "reliable":
+        subscription_qos = QoSProfile(
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.VOLATILE,
+        )
+    else:
+        subscription_qos = qos_profile_sensor_data
+
+    interval = 1.0 / request.fps
+    started = clock()
+    last_capture = started - interval
 
     def on_image(message: Any) -> None:
         nonlocal last_capture
@@ -490,7 +550,7 @@ def capture_ros_topic(
             callback_errors.append(exc)
 
     subscription = node.create_subscription(
-        Image, request.ros_topic, on_image, qos_profile_sensor_data
+        Image, request.ros_topic, on_image, subscription_qos
     )
     try:
         while (
@@ -511,7 +571,7 @@ def capture_ros_topic(
         raise CaptureError(
             f"no sensor_msgs/Image messages received from {request.ros_topic}"
         )
-    return frames
+    return RosCapturedFrames(frames, qos_reliability=resolved_qos_reliability)
 
 
 def _source_manifest(request: CaptureRequest) -> dict[str, Any]:
@@ -522,6 +582,7 @@ def _source_manifest(request: CaptureRequest) -> dict[str, Any]:
         "topic": request.ros_topic,
         "message_type": "sensor_msgs/msg/Image",
         "access": "subscribe_only",
+        "qos_reliability_requested": request.qos_reliability,
     }
 
 
@@ -555,6 +616,11 @@ def capture_dataset(
             if request.input_dir is not None
             else ros_capture(request, image_root)
         )
+        source = _source_manifest(request)
+        if request.ros_topic is not None:
+            source["qos_reliability_resolved"] = getattr(
+                frames, "qos_reliability", request.qos_reliability
+            )
         completed_at = now()
         manifest: dict[str, Any] = {
             "schema": CAPTURE_SCHEMA,
@@ -562,7 +628,7 @@ def capture_dataset(
             "session_id": request.session_id,
             "started_at_utc": _utc_text(started_at),
             "completed_at_utc": _utc_text(completed_at),
-            "source": _source_manifest(request),
+            "source": source,
             "limits": {
                 "fps": request.fps,
                 "duration_seconds": request.duration_seconds,
@@ -571,7 +637,28 @@ def capture_dataset(
             "target_classes": list(request.classes),
             "captured_frames": len(frames),
             "frames": [frame.to_dict() for frame in frames],
-            "person_consent": consent or {"verified": False, "not_required": True},
+            "person_consent": consent
+            or {
+                "verified": False,
+                "not_required_for_private_capture": True,
+                "required_for_person_target_or_external_use": True,
+            },
+            "privacy": {
+                "classification": "private_evidence",
+                "external_use_authorized": False,
+                "sharing": {
+                    "status": "blocked_pending_visual_review",
+                    "requires_person_bystander_review": True,
+                    "reason": (
+                        "RGB evidence may contain people or bystanders even when "
+                        "person is not a target class"
+                    ),
+                },
+                "person_target": {
+                    "requested": "person" in request.classes,
+                    "explicit_consent_verified": consent is not None,
+                },
+            },
             "safety": {
                 "ros_motion_access": "none",
                 "ros_access": "subscribe_only" if request.ros_topic else "none",
@@ -609,6 +696,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--session-id")
     parser.add_argument("--session-config", type=Path)
     parser.add_argument("--person-consent", type=Path)
+    parser.add_argument(
+        "--qos-reliability",
+        choices=sorted(QOS_RELIABILITY_CHOICES),
+        default=None,
+        help="ROS image subscription reliability; auto mirrors reliable publishers.",
+    )
     parser.add_argument("--report", type=Path)
     return parser
 
@@ -626,6 +719,7 @@ def main(argv: list[str] | None = None) -> int:
             session_id=args.session_id,
             session_config=args.session_config,
             person_consent=args.person_consent,
+            qos_reliability=args.qos_reliability,
         )
         report = capture_dataset(request)
     except (CaptureError, OSError, ValueError) as exc:

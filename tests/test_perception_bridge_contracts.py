@@ -50,7 +50,7 @@ def test_detection_clamps_confidence_and_requires_class() -> None:
 
 def test_localized_observation_rejects_non_finite_spatial_evidence() -> None:
     detection = Detection2D("ball", 0.9, BoundingBox2D(0, 0, 10, 10))
-    with pytest.raises(ValueError, match="geometria finita"):
+    with pytest.raises(ValueError, match="finitas"):
         LocalizedObservation(detection, math.nan, 0.0, 1.0, 0.0, "map", "lidar_fusion")
     with pytest.raises(ValueError, match="approach_goal"):
         LocalizedObservation(
@@ -101,6 +101,32 @@ def test_perceived_object_localized_exposes_validated_coordinates() -> None:
     assert data["approach_goal"] == {"x_m": 1.0, "y_m": 0.2, "yaw_deg": 0.0}
 
 
+def test_map_localized_object_without_robot_pose_stays_observation_only() -> None:
+    det = Detection2D("bottle", 0.94, BoundingBox2D(0, 0, 10, 20), color="green")
+    obs = LocalizedObservation(
+        detection=det,
+        x_m=1.25,
+        y_m=-0.35,
+        distance_m=None,
+        bearing_deg=None,
+        frame_id="map",
+        source="yolo26_external_rgbd_map",
+        robot_pose_ready=False,
+    )
+
+    data = PerceivedObject.from_observation(obs, object_id="bottle_green_1").to_dict()
+
+    assert data["localized"] is True
+    assert data["validated"] is True
+    assert data["robot_pose_ready"] is False
+    assert data["approach_goal_ready"] is False
+    assert data["motion_target_ready"] is False
+    assert data["spatial_validation"]["status"] == "robot_pose_unavailable"
+    assert data["x_m"] == 1.25 and data["y_m"] == -0.35
+    assert "distance_m" not in data and "bearing_deg" not in data
+    assert "approach_goal" not in data
+
+
 def test_localized_low_confidence_is_not_validated() -> None:
     det = Detection2D("box", 0.3, BoundingBox2D(0, 0, 10, 10), color="blue")
     obs = LocalizedObservation(det, 1.0, 0.0, 1.0, 0.0, "map", "lidar_fusion")
@@ -109,6 +135,33 @@ def test_localized_low_confidence_is_not_validated() -> None:
     )
     assert obj.localized is True and obj.validated is False
     assert obj.motion_target_ready is False
+
+
+def test_temporally_unstable_localization_never_authorizes_motion() -> None:
+    det = Detection2D("ball", 0.92, BoundingBox2D(0, 0, 10, 10), color="orange")
+    obs = LocalizedObservation(
+        det,
+        1.0,
+        0.0,
+        1.0,
+        0.0,
+        "map",
+        "depth_camera_info_tf",
+    )
+    data = PerceivedObject.from_observation(
+        obs,
+        object_id="ball_orange_1",
+        temporal_stability_required=True,
+        temporal_stable=False,
+        consecutive_valid_observations=2,
+        observation_span_s=0.15,
+        position_spread_m=0.02,
+    ).to_dict()
+
+    assert data["validated"] is True
+    assert data["motion_target_ready"] is False
+    assert data["spatial_validation"]["status"] == "temporally_unstable"
+    assert data["temporal_stability"]["consecutive_valid_observations"] == 2
 
 
 def test_localized_untrusted_spatial_source_is_not_motion_ready() -> None:

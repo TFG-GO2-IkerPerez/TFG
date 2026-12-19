@@ -14,6 +14,7 @@ from perception_bridge.backends.ultralytics_yolo26 import (
     DEFAULT_MODEL,
     UltralyticsYolo26Backend,
     Yolo26Config,
+    canonical_label_parts,
     results_to_detections,
 )
 
@@ -153,12 +154,36 @@ def test_results_to_detections_normalizes_detector_class_aliases() -> None:
     assert [item.object_class for item in detections] == ["ball", "backpack"]
 
 
+def test_colored_open_vocabulary_labels_preserve_class_and_color() -> None:
+    result = _FakeResult(
+        boxes=[
+            _FakeBox(xyxy=[[0, 0, 20, 20]], conf=[0.9], cls=[0]),
+            _FakeBox(xyxy=[[30, 0, 50, 20]], conf=[0.8], cls=[1]),
+        ],
+        names={0: "orange ball", 1: "green_bottle"},
+    )
+
+    detections = results_to_detections([result])
+
+    assert [(item.object_class, item.color) for item in detections] == [
+        ("ball", "orange"),
+        ("bottle", "green"),
+    ]
+    assert canonical_label_parts("blue ball") == ("ball", "blue")
+    assert canonical_label_parts("orange") == ("orange", None)
+    assert canonical_label_parts("mouse") == ("mouse", None)
+
+
 def test_yolo26_config_rejects_unsupported_model() -> None:
     with pytest.raises(PerceptionConfigError):
         Yolo26Config(model="yolov3")
     assert Yolo26Config().model == DEFAULT_MODEL == "yolo26n"
+    assert Yolo26Config(model="yoloe26s_lab").model == "yoloe26s_lab"
     with pytest.raises(PerceptionConfigError, match="max_detections"):
         Yolo26Config(max_detections=0)
+    for imgsz in (256, 641, 2080, True):
+        with pytest.raises(PerceptionConfigError, match="imgsz"):
+            Yolo26Config(imgsz=imgsz)  # type: ignore[arg-type]
     for confidence in (-0.1, 1.1, float("nan"), float("inf")):
         with pytest.raises(PerceptionConfigError, match="confidence"):
             Yolo26Config(confidence=confidence)
@@ -183,3 +208,28 @@ def test_ultralytics_backend_fails_clearly_without_package() -> None:
     # detect() sin cargar tambien falla claro.
     with pytest.raises(PerceptionConfigError):
         backend.detect(object())
+
+
+def test_ultralytics_backend_passes_explicit_inference_size() -> None:
+    class _PredictModel:
+        def __init__(self) -> None:
+            self.kwargs = {}
+
+        def predict(self, _image, **kwargs):
+            self.kwargs = kwargs
+            return []
+
+    backend = UltralyticsYolo26Backend(Yolo26Config(imgsz=960, max_detections=7))
+    model = _PredictModel()
+    backend._model = model
+
+    assert backend.detect(object()) == []
+    assert model.kwargs["imgsz"] == 960
+    assert model.kwargs["max_det"] == 7
+    assert backend.identity() == {
+        "model_profile": "yolo26n",
+        "weights_filename": None,
+        "weights_sha256": None,
+        "device": "cpu",
+        "image_size": 960,
+    }

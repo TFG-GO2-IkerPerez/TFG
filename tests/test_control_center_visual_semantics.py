@@ -104,4 +104,7 @@ def test_visual_semantics_keep_the_existing_responsive_control_contract() -> Non
 def test_runtime_speech_prefers_the_server_planner_over_raw_runtime_text() -> None:
     js = (STATIC_ROOT / "control.js").read_text(encoding="utf-8")
 
-    assert 'String(state?.spoken_response || state?.public_message || "").trim()' in js
+    assert 'const planned = String(state?.spoken_response || "").trim();' in js
+    assert "if (planned)" in js
+    assert "return planned;" in js
+    assert "He actualizado mi estado" not in js

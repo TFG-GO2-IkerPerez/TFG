@@ -75,6 +75,7 @@ let hardwareConfirmationExpiryTimer = null;
 const executeButtonLabel = executeButton.textContent;
 const clearButtonLabel = clearButton.textContent;
 let lastSpokenResponse = "";
+let lastPiperSpeechText = "";
 let assistantSpeechEnabled = localStorage.getItem("tfgAssistantSpeechEnabled") !== "false";
 let serverTtsStatus = null;
 let currentServerAudio = null;
@@ -927,6 +928,7 @@ function stopCurrentAudio() {
     currentServerAudio.currentTime = 0;
     currentServerAudio = null;
   }
+  lastPiperSpeechText = "";
   if (speechSynthesisAvailable()) {
     window.speechSynthesis.cancel();
   }
@@ -963,7 +965,6 @@ function canStartAssistantSpeech(generation) {
 async function speakAssistantResponse(text, options = {}) {
   const clean = String(text || "").trim();
   const force = Boolean(options.force);
-  const generation = cancelPendingAssistantSpeech();
   lastSpokenResponse = clean || lastSpokenResponse;
   if (!clean) {
     updateSpeechStatus("Sin respuesta para reproducir.");
@@ -973,7 +974,13 @@ async function speakAssistantResponse(text, options = {}) {
     updateSpeechStatus("Voz del asistente desactivada.");
     return;
   }
+  if (!force && clean === lastPiperSpeechText) {
+    return;
+  }
+  const generation = cancelPendingAssistantSpeech();
+  lastPiperSpeechText = clean;
   if (!canStartAssistantSpeech(generation)) {
+    lastPiperSpeechText = "";
     updateSpeechStatus("Voz del asistente omitida mientras el microfono esta activo.");
     return;
   }
@@ -981,6 +988,9 @@ async function speakAssistantResponse(text, options = {}) {
     await refreshTtsStatus();
   }
   if (!canStartAssistantSpeech(generation)) {
+    if (lastPiperSpeechText === clean) {
+      lastPiperSpeechText = "";
+    }
     return;
   }
   if (serverTtsStatus?.backend === "piper" && serverTtsStatus.available) {
@@ -1011,6 +1021,9 @@ async function speakAssistantResponse(text, options = {}) {
             return;
           }
           currentServerAudio = null;
+          if (lastPiperSpeechText === clean) {
+            lastPiperSpeechText = "";
+          }
           updateSpeechStatus("Respuesta Piper finalizada.");
           setDuplexState(mediaRecorder?.state === "recording" ? "listening" : "ready");
         };
@@ -1019,6 +1032,9 @@ async function speakAssistantResponse(text, options = {}) {
             return;
           }
           currentServerAudio = null;
+          if (lastPiperSpeechText === clean) {
+            lastPiperSpeechText = "";
+          }
           updateSpeechStatus("Fallo reproduciendo Piper. No se activa voz del navegador.");
           setDuplexState(mediaRecorder?.state === "recording" ? "listening" : "ready");
         };
@@ -1029,8 +1045,14 @@ async function speakAssistantResponse(text, options = {}) {
         if (currentServerAudio === audio) {
           currentServerAudio = null;
         }
+        if (lastPiperSpeechText === clean) {
+          lastPiperSpeechText = "";
+        }
       }
     } catch (error) {
+      if (lastPiperSpeechText === clean) {
+        lastPiperSpeechText = "";
+      }
       if (error?.name === "AbortError" || !canStartAssistantSpeech(generation)) {
         return;
       }
@@ -1041,6 +1063,9 @@ async function speakAssistantResponse(text, options = {}) {
         activeTtsAbortController = null;
       }
     }
+  }
+  if (lastPiperSpeechText === clean) {
+    lastPiperSpeechText = "";
   }
   updateSpeechStatus("Piper local no disponible. No se usa voz del navegador automaticamente.");
 }
@@ -1966,6 +1991,7 @@ async function previewDialogue(text) {
   const payload = await parseJsonResponse(response);
   dialoguePreviewPayload = payload;
   updateDialogue(payload);
+  await speakAssistantResponse(payload.spoken_response);
   return payload;
 }
 

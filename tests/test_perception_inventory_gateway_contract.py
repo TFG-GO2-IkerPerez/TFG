@@ -86,6 +86,51 @@ def test_gateway_inventory_never_moves_to_2d_only_detection() -> None:
     assert inventory["summary"]["localized_count"] == 0
 
 
+def test_gateway_keeps_map_localized_orbital_object_observation_only_without_go2_pose() -> (
+    None
+):
+    inventory = normalize_inventory(
+        {
+            "source": "yolo26_external_rgbd_map",
+            "detections": [
+                {
+                    "object_id": "bottle_green_1",
+                    "object_class": "bottle",
+                    "color": "green",
+                    "confidence": 0.93,
+                    "localized": True,
+                    "validated": True,
+                    "motion_target_ready": False,
+                    "robot_pose_ready": False,
+                    "approach_goal_ready": False,
+                    "x_m": 1.4,
+                    "y_m": -0.2,
+                }
+            ],
+        },
+        target_mode="HARDWARE_SAFE_LAB",
+    )
+
+    item = inventory["detections"][0]
+    ready_count, reason = hardware_inventory_motion_policy(
+        inventory, target_mode="HARDWARE_SAFE_LAB"
+    )
+
+    assert item["localized"] is True
+    assert item["validated"] is True
+    assert item["robot_pose_ready"] is False
+    assert item["approach_goal_ready"] is False
+    assert item["motion_target_ready"] is False
+    assert item["spatial_validation"]["status"] == "robot_pose_unavailable"
+    assert "distance_m" not in item
+    assert "approach_goal" not in item
+    assert inventory["summary"]["localized_count"] == 1
+    assert inventory["summary"]["robot_pose_ready_count"] == 0
+    assert inventory["summary"]["motion_ready_count"] == 0
+    assert ready_count == 0
+    assert reason is not None and "pose fresca del Go2" in reason
+
+
 def test_gateway_preserves_explicit_unavailability_and_hardware_fails_closed() -> None:
     inventory = normalize_inventory(
         {

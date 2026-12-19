@@ -120,7 +120,11 @@ def test_recovery_timeout_advances_to_next_safe_fallback(
     adapter.motion_twist = None
     adapter.status = {}
     action_states: list[str] = []
+    dispatched: list[dict[str, object]] = []
     adapter._goal_inside_geofence = lambda _goal: True  # type: ignore[method-assign]
+    adapter._dispatch_nav_goal = (  # type: ignore[method-assign]
+        lambda goal: dispatched.append(dict(goal))
+    )
     adapter._publish_zero_twist = lambda: None  # type: ignore[method-assign]
     adapter._publish_status = lambda: None  # type: ignore[method-assign]
     adapter._set_action_state = (  # type: ignore[method-assign]
@@ -133,11 +137,14 @@ def test_recovery_timeout_advances_to_next_safe_fallback(
     assert goal_handle.cancel_calls == 1
     assert adapter.recovery_active is True
     assert adapter.recovery_fallbacks == []
-    assert adapter.nav_cancel_pending is True
-    assert adapter.deferred_nav_goal == {
-        "x_m": -2.6,
-        "y_m": -0.5,
-        "yaw_deg": 0.0,
-        "label": "zona segura B",
-    }
-    assert action_states == ["preempting"]
+    assert adapter.nav_cancel_pending is False
+    assert adapter.deferred_nav_goal is None
+    assert dispatched == [
+        {
+            "x_m": -2.6,
+            "y_m": -0.5,
+            "yaw_deg": 0.0,
+            "label": "zona segura B",
+        }
+    ]
+    assert action_states == []

@@ -1,0 +1,42 @@
+{
+  "schema": "tfg.perception.yoloe-lab-object-profile.v1",
+  "profile_id": "lab-basic-objects-yoloe-26s-seg",
+  "purpose": "read_only_observation_for_simulation_and_lab_preflight",
+  "model_family": "yoloe",
+  "model_variant": "yoloe-26s-seg",
+  "source_weights": ".deps/perception/yoloe-26s-seg.pt",
+  "text_encoder": ".deps/perception/mobileclip2_b.ts",
+  "prepared_weights": ".deps/perception/yoloe-26s-seg-lab-prompts.pt",
+  "prompt_classes": [
+    "person",
+    "green bottle",
+    "orange ball",
+    "blue ball",
+    "green ball",
+    "cup",
+    "backpack",
+    "chair",
+    "box",
+    "red button",
+    "cone"
+  ],
+  "canonical_classes": {
+    "person": "person",
+    "green bottle": "bottle",
+    "orange ball": "ball",
+    "blue ball": "ball",
+    "green ball": "ball",
+    "cup": "cup",
+    "backpack": "backpack",
+    "chair": "chair",
+    "box": "box",
+    "red button": "button",
+    "cone": "cone"
+  },
+  "runtime_constraints": {
+    "offline_only": true,
+    "read_only": true,
+    "movement_authority": "none",
+    "requires_spatial_validation_for_navigation": true
+  }
+}

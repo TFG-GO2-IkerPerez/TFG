@@ -32,7 +32,7 @@ from voice_gateway.app import create_app
 from voice_gateway.config import get_settings
 
 
-NATURAL_RECOVERY = "retorna al punto de partida"
+NATURAL_RECOVERY = "recuperate hacia la posicion inicial"
 LOCAL_ENDPOINT = "http://127.0.0.1:9/v1/chat/completions"
 
 
@@ -460,8 +460,8 @@ with TemporaryDirectory(prefix="tfg-hri-fluent-") as raw_tmp:
             )
         else:
             expect(
-                latest_execution["vision_state"]["external_snapshots"] >= 1,
-                "runtime mock no registro la foto de la camara orbital",
+                latest_execution["vision_state"]["front_snapshots"] >= 1,
+                "runtime mock no registro la foto dirigida con la camara frontal",
             )
         complete_terminal_action(
             simulation,

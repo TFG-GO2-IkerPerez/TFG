@@ -9,9 +9,18 @@ perception_bridge:
       # Ruta local obligatoria; el runtime nunca descarga pesos implicitamente.
       weights_path: ""
       device: cpu
+      # Validado con el holdout privado: 640 supera a 960 en recall de botella
+      # y mantiene mas de 30 FPS en la RTX 4060.
+      imgsz: 640
       confidence: 0.35
       iou: 0.50
       max_fps: 10.0
+      max_detections: 100
+
+    visualization:
+      # Diagnostico 2D para rqt_image_view/rosbag. Esta salida no participa
+      # en admision, localizacion, seguridad ni navegacion.
+      annotated_enabled: true
 
     topics:
       # Camara orbital externa primaria; defaults de Intel RealSense D455.
@@ -51,6 +60,12 @@ perception_bridge:
     tracking:
       merge_distance_m: 0.35
       retention_s: 300.0
+      max_tracks: 128
+      # Ningun frame aislado puede convertirse en objetivo navegable.
+      min_consecutive_valid_observations: 4
+      min_observation_span_s: 0.40
+      max_position_spread_m: 0.05
+      min_track_confidence: 0.55
 
     lidar:
       # El LiDAR a bordo del Go2 mantiene autoridad local de obstaculos/seguridad.

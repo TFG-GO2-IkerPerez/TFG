@@ -106,14 +106,17 @@ def test_object_approach_goal_is_recomputed_from_the_current_robot_side() -> Non
 
 def test_object_approach_uses_tuned_goal_when_neighbour_traps_dynamic_side() -> None:
     button = INTERACTABLE_OBJECTS["button_red"]
-    box = INTERACTABLE_OBJECTS["box_blue"]
-    box_radius = max(float(value) for value in box["collision"][:2]) / 2.0
+    robot_pose = (-2.04, 2.17)
+    object_pose = (float(button["x_m"]), float(button["y_m"]))
+    dynamic_goal = object_approach_goal(robot_pose, object_pose, stand_off_m=0.72)
 
     goal = select_object_approach_goal(
-        (-2.04, 2.17),
-        (float(button["x_m"]), float(button["y_m"])),
+        robot_pose,
+        object_pose,
         fallback_goal=button["approach_goal"],
-        obstacle_footprints=((float(box["x_m"]), float(box["y_m"]), box_radius),),
+        obstacle_footprints=(
+            (float(dynamic_goal["x_m"]), float(dynamic_goal["y_m"]), 0.20),
+        ),
     )
 
     assert goal == pytest.approx(button["approach_goal"])
@@ -123,32 +126,37 @@ def test_object_approach_keeps_current_side_when_neighbour_clearance_is_safe() -
     ball = INTERACTABLE_OBJECTS["ball_orange"]
     bottle = INTERACTABLE_OBJECTS["bottle_green"]
     bottle_radius = max(float(value) for value in bottle["collision"][:2]) / 2.0
+    robot_pose = (-2.0, -0.5)
+    object_pose = (float(ball["x_m"]), float(ball["y_m"]))
 
     goal = select_object_approach_goal(
-        (-2.0, -0.5),
-        (float(ball["x_m"]), float(ball["y_m"])),
+        robot_pose,
+        object_pose,
         fallback_goal=ball["approach_goal"],
         obstacle_footprints=(
             (float(bottle["x_m"]), float(bottle["y_m"]), bottle_radius),
         ),
     )
 
-    assert goal == pytest.approx({"x_m": -2.039, "y_m": 1.93, "yaw_deg": 90.9})
+    assert goal == pytest.approx(
+        object_approach_goal(robot_pose, object_pose, stand_off_m=0.72)
+    )
 
 
 def test_object_approach_keeps_a_clear_return_corridor_to_safe_zone() -> None:
     ball = INTERACTABLE_OBJECTS["ball_orange"]
-    bottle = INTERACTABLE_OBJECTS["bottle_green"]
-    bottle_radius = max(float(value) for value in bottle["collision"][:2]) / 2.0
+    robot_pose = (-2.0, -0.5)
+    object_pose = (float(ball["x_m"]), float(ball["y_m"]))
+    dynamic_goal = object_approach_goal(robot_pose, object_pose, stand_off_m=0.72)
 
     goal = select_object_approach_goal(
-        (-2.0, -0.5),
-        (float(ball["x_m"]), float(ball["y_m"])),
+        robot_pose,
+        object_pose,
         fallback_goal=ball["approach_goal"],
         obstacle_footprints=(
-            (float(bottle["x_m"]), float(bottle["y_m"]), bottle_radius),
+            (float(dynamic_goal["x_m"]), float(dynamic_goal["y_m"]), 0.20),
         ),
-        escape_goal=(-2.0, -0.5),
+        escape_goal=robot_pose,
     )
 
     assert goal == pytest.approx(ball["approach_goal"])
@@ -221,6 +229,35 @@ def test_tuned_object_side_is_projected_to_the_current_interaction_standoff() ->
             + (float(goal["y_m"]) - float(ball["y_m"])) ** 2
         ) ** 0.5
         assert distance_m == pytest.approx(stand_off_m, abs=0.002)
+
+
+def test_observation_can_prioritize_the_projected_tuned_goal() -> None:
+    bottle = INTERACTABLE_OBJECTS["bottle_green"]
+    fallback = bottle["approach_goal"]
+
+    default_candidates = object_approach_candidates(
+        (-1.31, 2.09),
+        (float(bottle["x_m"]), float(bottle["y_m"])),
+        fallback_goal=fallback,
+        escape_goal=(0.6, 0.6),
+    )
+    observation_candidates = object_approach_candidates(
+        (-1.31, 2.09),
+        (float(bottle["x_m"]), float(bottle["y_m"])),
+        fallback_goal=fallback,
+        escape_goal=(0.6, 0.6),
+        prefer_fallback=True,
+    )
+
+    assert observation_candidates[0] != pytest.approx(default_candidates[0])
+    assert observation_candidates[0] == pytest.approx(
+        object_approach_goal(
+            (float(fallback["x_m"]), float(fallback["y_m"])),
+            (float(bottle["x_m"]), float(bottle["y_m"])),
+            stand_off_m=0.72,
+            fallback_yaw_deg=float(fallback["yaw_deg"]),
+        )
+    )
 
 
 def test_contact_approach_aligns_before_advancing() -> None:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import math
 import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -48,6 +49,19 @@ class WorldElementFactory(ABC):
 
 
 class StationFactory(WorldElementFactory):
+    DIGIT_SEGMENTS = {
+        "0": "abcdef",
+        "1": "bc",
+        "2": "abdeg",
+        "3": "abcdg",
+        "4": "bcfg",
+        "5": "acdfg",
+        "6": "acdefg",
+        "7": "abc",
+        "8": "abcdefg",
+        "9": "abcdfg",
+    }
+
     def __init__(self, name: str, station: dict[str, object]) -> None:
         self.name = name
         self.station = station
@@ -59,35 +73,49 @@ class StationFactory(WorldElementFactory):
             f"{self.station['x_m']} {self.station['y_m']} 0 0 0 {yaw:.6f}"
         )
         zone_type = str(self.station.get("zone_type", "station"))
-        if zone_type in {"inspection", "safe", "hazard"}:
-            self._add_cylinder(link, f"{self.name}_pad", radius=0.36, height=0.035)
-        else:
-            self._add_box(
-                link, f"{self.name}_pad", "0 0 0.018 0 0 0", "0.62 0.46 0.035"
-            )
+        self._add_zone_decal(link, zone_type)
+        marker_id = self.station.get("marker_id")
+        if marker_id is not None:
+            self._add_public_marker(link, str(marker_id))
 
+        fixture = self._fixture()
+        if fixture is None:
+            return
+        self._add_fixture_collision(link, fixture)
         if zone_type == "inspection":
-            self._add_box(link, "inspection_mast", "0 0 0.27 0 0 0", "0.09 0.09 0.50")
+            self._add_box(
+                link,
+                "inspection_mast",
+                self._fixture_pose(z_m=0.27),
+                "0.09 0.09 0.50",
+            )
             self._add_colored_box(
                 link,
                 "aruco_border",
-                "0 0 0.52 0 1.570796 0",
+                self._fixture_pose(z_m=0.52, pitch=1.570796),
                 "0.46 0.035 0.46",
                 (0.96, 0.96, 0.96),
             )
             self._add_colored_box(
                 link,
                 "aruco_marker",
-                "-0.020 0 0.52 0 1.570796 0",
+                self._fixture_pose(x_m=-0.020, z_m=0.52, pitch=1.570796),
                 "0.20 0.042 0.20",
                 (0.04, 0.04, 0.05),
             )
         elif zone_type == "pickup":
-            self._add_cylinder(link, "pickup_pedestal", radius=0.11, height=0.22)
+            self._add_cylinder(
+                link,
+                "pickup_pedestal",
+                radius=0.11,
+                height=0.22,
+                x_m=self._fixture_x(),
+                y_m=self._fixture_y(),
+            )
             self._add_colored_cylinder(
                 link,
                 "pickup_tray",
-                "0 0 0.24 0 0 0",
+                self._fixture_pose(z_m=0.24),
                 radius=0.23,
                 height=0.04,
                 color=self._station_color(),
@@ -95,87 +123,282 @@ class StationFactory(WorldElementFactory):
             self._add_colored_box(
                 link,
                 "sample_box",
-                "0 0 0.30 0 0 0",
-                "0.18 0.18 0.16",
-                (0.95, 0.82, 0.20),
+                self._fixture_pose(z_m=0.285),
+                "0.20 0.16 0.05",
+                (0.82, 0.86, 0.88),
+            )
+            self._add_colored_cylinder(
+                link,
+                "sample_vial",
+                self._fixture_pose(z_m=0.36),
+                radius=0.045,
+                height=0.14,
+                color=(0.72, 0.92, 0.96),
+            )
+            self._add_colored_cylinder(
+                link,
+                "sample_vial_cap",
+                self._fixture_pose(z_m=0.445),
+                radius=0.052,
+                height=0.03,
+                color=(0.10, 0.34, 0.52),
+            )
+            self._add_colored_box(
+                link,
+                "sample_vial_label",
+                self._fixture_pose(y_m=-0.046, z_m=0.365),
+                "0.055 0.008 0.050",
+                (0.96, 0.96, 0.94),
             )
         elif zone_type == "charging":
-            self._add_box(link, "charger_body", "-0.18 0 0.22 0 0 0", "0.14 0.34 0.44")
+            self._add_box(
+                link,
+                "charger_body",
+                self._fixture_pose(z_m=0.22),
+                "0.14 0.34 0.44",
+            )
             self._add_colored_box(
                 link,
                 "charger_face",
-                "-0.255 0 0.25 0 0 0",
+                self._fixture_pose(x_m=-0.075, z_m=0.25),
                 "0.015 0.22 0.25",
                 (0.05, 0.07, 0.09),
             )
             self._add_colored_box(
                 link,
                 "charger_contacts",
-                "-0.267 0 0.15 0 0 0",
+                self._fixture_pose(x_m=-0.087, z_m=0.15),
                 "0.018 0.12 0.05",
                 (0.95, 0.78, 0.12),
             )
         elif zone_type == "hazard":
             self._add_box(
-                link, "hazard_container", "0.08 0 0.18 0 0 0.2", "0.34 0.24 0.3"
+                link,
+                "hazard_container",
+                self._fixture_pose(z_m=0.18, yaw=0.2),
+                "0.34 0.24 0.3",
             )
             self._add_colored_box(
                 link,
                 "hazard_lid",
-                "0.08 0 0.35 0 0 0.2",
+                self._fixture_pose(z_m=0.35, yaw=0.2),
                 "0.37 0.27 0.045",
                 (0.15, 0.15, 0.17),
             )
             self._add_colored_box(
                 link,
                 "hazard_stripe",
-                "-0.10 0.125 0.18 0 0 0.2",
+                self._fixture_pose(x_m=-0.18, y_m=0.125, z_m=0.18, yaw=0.2),
                 "0.18 0.012 0.18",
                 (1.0, 0.78, 0.04),
             )
         elif zone_type == "obstacle_course":
             self._add_box(
-                link, "course_bar_left", "-0.18 0 0.10 0 0 0", "0.10 0.34 0.20"
+                link,
+                "course_bar_left",
+                self._fixture_pose(x_m=-0.18, z_m=0.10),
+                "0.10 0.34 0.20",
             )
             self._add_box(
-                link, "course_bar_right", "0.18 0 0.10 0 0 0", "0.10 0.34 0.20"
+                link,
+                "course_bar_right",
+                self._fixture_pose(x_m=0.18, z_m=0.10),
+                "0.10 0.34 0.20",
             )
             self._add_colored_box(
                 link,
                 "course_gate",
-                "0 0 0.24 0 0 0",
+                self._fixture_pose(z_m=0.24),
                 "0.46 0.06 0.08",
                 (0.96, 0.96, 0.96),
             )
         elif zone_type == "known_checkpoint":
-            self._add_cylinder(link, "checkpoint_post", radius=0.055, height=0.42)
+            self._add_cylinder(
+                link,
+                "checkpoint_post",
+                radius=0.055,
+                height=0.42,
+                x_m=self._fixture_x(),
+                y_m=self._fixture_y(),
+            )
             self._add_colored_box(
                 link,
                 "checkpoint_flag",
-                "0.0 0 0.42 0 0 0",
+                self._fixture_pose(z_m=0.42),
                 "0.28 0.035 0.16",
                 (0.96, 0.96, 0.96),
             )
         elif zone_type == "visual_target":
-            self._add_cylinder(link, "target_stand", radius=0.055, height=0.30)
+            self._add_cylinder(
+                link,
+                "target_stand",
+                radius=0.055,
+                height=0.30,
+                x_m=self._fixture_x(),
+                y_m=self._fixture_y(),
+            )
             self._add_colored_cylinder(
                 link,
                 "yellow_target_disc",
-                "0 0 0.36 0 0 0",
+                self._fixture_pose(z_m=0.36),
                 radius=0.16,
                 height=0.035,
                 color=(1.0, 0.88, 0.02),
             )
+
+    def occupancy_rectangles(self) -> Iterable[OccupancyRect]:
+        fixture = self._fixture()
+        if fixture is None:
+            return ()
+        yaw = math.radians(float(self.station.get("yaw_deg", 0.0)))
+        cos_yaw = math.cos(yaw)
+        sin_yaw = math.sin(yaw)
+        offset_x = float(fixture["offset_x_m"])
+        offset_y = float(fixture["offset_y_m"])
+        sx = float(fixture["sx"])
+        sy = float(fixture["sy"])
+        return (
+            OccupancyRect(
+                x_m=float(self.station["x_m"])
+                + cos_yaw * offset_x
+                - sin_yaw * offset_y,
+                y_m=float(self.station["y_m"])
+                + sin_yaw * offset_x
+                + cos_yaw * offset_y,
+                sx_m=abs(cos_yaw) * sx + abs(sin_yaw) * sy,
+                sy_m=abs(sin_yaw) * sx + abs(cos_yaw) * sy,
+            ),
+        )
+
+    def _fixture(self) -> dict[str, object] | None:
+        fixture = self.station.get("fixture")
+        return fixture if isinstance(fixture, dict) else None
+
+    def _fixture_x(self) -> float:
+        fixture = self._fixture()
+        return float(fixture["offset_x_m"]) if fixture is not None else 0.0
+
+    def _fixture_y(self) -> float:
+        fixture = self._fixture()
+        return float(fixture["offset_y_m"]) if fixture is not None else 0.0
+
+    def _fixture_pose(
+        self,
+        *,
+        x_m: float = 0.0,
+        y_m: float = 0.0,
+        z_m: float = 0.0,
+        roll: float = 0.0,
+        pitch: float = 0.0,
+        yaw: float = 0.0,
+    ) -> str:
+        return (
+            f"{self._fixture_x() + x_m:.3f} {self._fixture_y() + y_m:.3f} "
+            f"{z_m:.3f} {roll:.6f} {pitch:.6f} {yaw:.6f}"
+        )
+
+    def _add_fixture_collision(
+        self, link: ET.Element, fixture: dict[str, object]
+    ) -> None:
+        sx = float(fixture["sx"])
+        sy = float(fixture["sy"])
+        height = float(fixture["height_m"])
+        collision = ET.SubElement(link, "collision", {"name": "physical_fixture"})
+        ET.SubElement(collision, "pose").text = self._fixture_pose(z_m=height / 2)
+        geometry = ET.SubElement(collision, "geometry")
+        box = ET.SubElement(geometry, "box")
+        ET.SubElement(box, "size").text = f"{sx:.3f} {sy:.3f} {height:.3f}"
+
+    def _add_zone_decal(self, link: ET.Element, zone_type: str) -> None:
+        radius = 0.42 if zone_type == "safe" else 0.36
+        self._add_colored_cylinder(
+            link,
+            "zone_floor_decal",
+            "0 0 0.006 0 0 0",
+            radius=radius,
+            height=0.012,
+            color=self._station_color(),
+        )
+        self._add_colored_cylinder(
+            link,
+            "zone_floor_center",
+            "0 0 0.013 0 0 0",
+            radius=max(radius - 0.055, 0.1),
+            height=0.004,
+            color=(0.88, 0.90, 0.92),
+        )
+
+    def _add_public_marker(self, link: ET.Element, marker_id: str) -> None:
+        self._add_colored_box(
+            link,
+            f"marker_{marker_id}_border",
+            "0 0 0.019 0 0 0",
+            "0.48 0.34 0.008",
+            (0.04, 0.05, 0.06),
+        )
+        self._add_colored_box(
+            link,
+            f"marker_{marker_id}_plate",
+            "0 0 0.025 0 0 0",
+            "0.44 0.30 0.008",
+            (0.96, 0.97, 0.98),
+        )
+        for index, (corner_x, corner_y) in enumerate(
+            ((-0.18, -0.11), (-0.18, 0.11), (0.18, -0.11), (0.18, 0.11)),
+            start=1,
+        ):
+            self._add_colored_box(
+                link,
+                f"marker_{marker_id}_corner_{index}",
+                f"{corner_x:.3f} {corner_y:.3f} 0.032 0 0 0",
+                "0.045 0.045 0.006",
+                (0.04, 0.05, 0.06),
+            )
+
+        digit_spacing = 0.135
+        first_x = -digit_spacing * (len(marker_id) - 1) / 2
+        horizontal = {
+            "a": (0.0, 0.080, 0.075, 0.018),
+            "d": (0.0, -0.080, 0.075, 0.018),
+            "g": (0.0, 0.0, 0.075, 0.018),
+        }
+        vertical = {
+            "b": (0.045, 0.040, 0.018, 0.070),
+            "c": (0.045, -0.040, 0.018, 0.070),
+            "e": (-0.045, -0.040, 0.018, 0.070),
+            "f": (-0.045, 0.040, 0.018, 0.070),
+        }
+        segment_geometry = {**horizontal, **vertical}
+        for digit_index, digit in enumerate(marker_id):
+            digit_x = first_x + digit_index * digit_spacing
+            for segment in self.DIGIT_SEGMENTS[digit]:
+                dx, dy, sx, sy = segment_geometry[segment]
+                self._add_colored_box(
+                    link,
+                    f"marker_{marker_id}_digit_{digit_index}_{segment}",
+                    f"{digit_x + dx:.3f} {dy:.3f} 0.033 0 0 0",
+                    f"{sx:.3f} {sy:.3f} 0.008",
+                    (0.04, 0.05, 0.06),
+                )
 
     def _station_color(self) -> tuple[float, float, float]:
         color = self.station.get("color", (0.5, 0.5, 0.5))
         return tuple(float(component) for component in color[:3])  # type: ignore[index]
 
     def _add_cylinder(
-        self, link: ET.Element, name: str, *, radius: float, height: float
+        self,
+        link: ET.Element,
+        name: str,
+        *,
+        radius: float,
+        height: float,
+        x_m: float = 0.0,
+        y_m: float = 0.0,
     ) -> None:
         visual = ET.SubElement(link, "visual", {"name": name})
-        ET.SubElement(visual, "pose").text = f"0 0 {height / 2:.3f} 0 0 0"
+        ET.SubElement(visual, "pose").text = (
+            f"{x_m:.3f} {y_m:.3f} {height / 2:.3f} 0 0 0"
+        )
         geometry = ET.SubElement(visual, "geometry")
         cylinder = ET.SubElement(geometry, "cylinder")
         ET.SubElement(cylinder, "radius").text = f"{radius:.3f}"
@@ -284,6 +507,8 @@ class InteractableObjectFactory(WorldElementFactory):
                 (0.96, 0.96, 0.94),
             )
         elif object_class == "button":
+            # The plunger protrudes from local +Y. The catalog yaw points that
+            # face toward the laboratory interior and the approach goal.
             self._add_box(
                 link,
                 "base",
@@ -293,13 +518,31 @@ class InteractableObjectFactory(WorldElementFactory):
             )
             self._add_box(
                 link,
+                "panel_bezel",
+                (0.0, -0.064, 0.23),
+                (0.31, 0.075, 0.43),
+                (0.12, 0.14, 0.17),
+            )
+            self._add_box(
+                link,
                 "panel",
-                (0.0, 0.06, 0.23),
+                (0.0, -0.060, 0.23),
                 (0.28, 0.07, 0.4),
                 (0.5, 0.54, 0.6),
             )
             self._add_sphere(
-                link, "status_light", (-0.085, 0.019, 0.34), 0.018, (0.10, 0.95, 0.32)
+                link,
+                "status_light",
+                (-0.085, -0.019, 0.34),
+                0.018,
+                (0.10, 0.95, 0.32),
+            )
+            self._add_box(
+                link,
+                "instruction_plate",
+                (0.075, -0.019, 0.34),
+                (0.085, 0.008, 0.045),
+                (0.94, 0.95, 0.96),
             )
             # El embolo se genera como entidad cinemática independiente para que
             # su recorrido sea visible en Gazebo y en la cámara orbital.
@@ -707,6 +950,24 @@ def _scenario_catalog(name: str) -> ScenarioCatalog:
     )
 
 
+def _scenario_manifest(catalog: ScenarioCatalog) -> dict[str, object]:
+    """Compact anti-drift view shared by generated map and object assets."""
+
+    return {
+        "schema": "tfg.simulation.scenario-manifest.v1",
+        "destination_keys": list(catalog.stations),
+        "marker_ids": [
+            str(station["marker_id"])
+            for station in catalog.stations.values()
+            if station.get("marker_id") is not None
+        ],
+        "inventory_keys": list(catalog.interactables),
+        "obstacle_keys": [
+            str(obstacle["short_label"]) for obstacle in catalog.obstacles
+        ],
+    }
+
+
 def build_sdf(*, scenario: str = "lab_semantic") -> ET.ElementTree:
     catalog = _scenario_catalog(scenario)
     sdf = ET.Element("sdf", {"version": "1.6"})
@@ -772,9 +1033,9 @@ def build_button_plunger_sdf(key: str, item: dict[str, object]) -> ET.ElementTre
     InteractableObjectFactory(key, item)._add_cylinder(
         link,
         "push_button",
-        (0.0, 0.005, 0.27),
-        0.062,
-        0.045,
+        (0.0, -0.005, 0.27),
+        0.070,
+        0.050,
         color,
         roll=1.570796,
     )
@@ -832,6 +1093,7 @@ def write_interactable_sdfs(
     manifest = {
         "schema": "tfg.simulation.object-manifest.v1",
         "scenario": scenario,
+        "scenario_manifest": _scenario_manifest(catalog),
         "runtime": "gazebo-classic-local-sdf",
         "offline": True,
         "assets": [
@@ -841,6 +1103,7 @@ def write_interactable_sdfs(
                 "object_class": str(item.get("object_class") or "unknown"),
                 "sdf": f"{object_entity_name(key)}.sdf",
                 "visual_source": "tools/sim_world_generator.py",
+                "visual_license": "project-local-parametric",
                 "mesh": False,
                 "kinematic": True,
                 "button_plunger_sdf": (
@@ -898,6 +1161,10 @@ def write_map(
     if bool(catalog.definition.get("physical_boundary", True)):
         for rect in BoundaryFactory().occupancy_rectangles():
             fill_rect(rect, inflation=0.0)
+    for name, station in catalog.stations.items():
+        factory = StationFactory(name, station)
+        for rect in factory.occupancy_rectangles():
+            fill_rect(rect)
     for index, obstacle in enumerate(catalog.obstacles, start=1):
         factory = ObstacleFactory(index, obstacle)
         for rect in factory.occupancy_rectangles():
@@ -936,6 +1203,7 @@ def write_map(
     metadata = {
         "source": "tools/sim_world_generator.py",
         "scenario": scenario,
+        "scenario_manifest": _scenario_manifest(catalog),
         "scenario_definition": catalog.definition,
         "resolution_m": resolution,
         "bounds": {"min_x": min_x, "min_y": min_y, "max_x": max_x, "max_y": max_y},

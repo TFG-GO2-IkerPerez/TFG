@@ -207,6 +207,7 @@ def object_approach_candidates(
     stand_off_m: float = OBJECT_NAV_STAND_OFF_M,
     min_neighbor_clearance_m: float = OBJECT_NAV_MIN_NEIGHBOR_CLEARANCE_M,
     max_candidates: int = 4,
+    prefer_fallback: bool = False,
 ) -> tuple[dict[str, float], ...]:
     """Return ordered, distinct Nav2 goals with clear retry and escape corridors."""
 
@@ -293,9 +294,14 @@ def object_approach_candidates(
         if _approach_goal_clearance_m(goal, obstacle_footprints, escape_goal)
         >= min_neighbor_clearance_m
     ]
+    ranking_goal = (
+        projected_fallback
+        if prefer_fallback and projected_fallback is not None
+        else preferred
+    )
     preferred_key = (
-        round(float(preferred["x_m"]), 3),
-        round(float(preferred["y_m"]), 3),
+        round(float(ranking_goal["x_m"]), 3),
+        round(float(ranking_goal["y_m"]), 3),
     )
     safe.sort(
         key=lambda goal: (
@@ -313,7 +319,9 @@ def object_approach_candidates(
     )
     if safe:
         return tuple(safe[:max_candidates])
-    return (preferred,)
+    # An unsafe preferred goal is not a usable fallback. Returning no
+    # candidate lets the runtime fail before Nav2 or a contact animation starts.
+    return ()
 
 
 def simulation_contact_approach(
@@ -370,6 +378,48 @@ def simulation_contact_approach(
         angular_radps=angular,
         reached=False,
     )
+
+
+def translation_path_has_clearance(
+    start_pose: tuple[float, float],
+    translation: tuple[float, float],
+    obstacle_footprints: tuple[tuple[float, float, float], ...],
+    *,
+    min_clearance_m: float = 0.10,
+) -> bool:
+    """Check a finite 2D effect path before moving a simulated object."""
+
+    values = (*start_pose, *translation, min_clearance_m)
+    if not all(math.isfinite(float(value)) for value in values):
+        raise ValueError("translation clearance inputs must be finite")
+    if min_clearance_m < 0.0:
+        raise ValueError("min_clearance_m cannot be negative")
+
+    start_x, start_y = (float(value) for value in start_pose)
+    delta_x, delta_y = (float(value) for value in translation)
+    length_sq = delta_x * delta_x + delta_y * delta_y
+    if length_sq <= 1e-9:
+        return False
+
+    for obstacle_x, obstacle_y, obstacle_radius in obstacle_footprints:
+        obstacle_values = (obstacle_x, obstacle_y, obstacle_radius)
+        if not all(math.isfinite(float(value)) for value in obstacle_values):
+            raise ValueError("obstacle footprints must be finite")
+        if obstacle_radius < 0.0:
+            raise ValueError("obstacle radius cannot be negative")
+        projection = (
+            (float(obstacle_x) - start_x) * delta_x
+            + (float(obstacle_y) - start_y) * delta_y
+        ) / length_sq
+        projection = min(1.0, max(0.0, projection))
+        nearest_x = start_x + projection * delta_x
+        nearest_y = start_y + projection * delta_y
+        clearance = math.hypot(
+            nearest_x - float(obstacle_x), nearest_y - float(obstacle_y)
+        ) - float(obstacle_radius)
+        if clearance < min_clearance_m:
+            return False
+    return True
 
 
 def _clamp01(value: float) -> float:

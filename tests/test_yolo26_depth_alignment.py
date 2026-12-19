@@ -7,8 +7,10 @@ import numpy as np
 
 from perception_bridge.contracts import BoundingBox2D, CameraIntrinsics, Detection2D
 from perception_bridge.yolo26_perception_node import (
+    TransformException,
     Yolo26PerceptionNode,
     depth_timestamps_synchronized,
+    orbital_base_pose_health_reason,
 )
 
 
@@ -69,3 +71,84 @@ def test_depth_alignment_uses_rgb_acquisition_time_for_all_tf_lookups() -> None:
         (("map", "camera_color"), {"at_time": image_stamp}),
         (("map", "base_link"), {"at_time": image_stamp}),
     ]
+
+
+def test_depth_alignment_keeps_map_localization_without_robot_pose() -> None:
+    node = _node(depth_stamp_s=10.1)
+    node._lookup_transform = Mock(
+        side_effect=[_transform(), TransformException("base pose unavailable")]
+    )
+    image_stamp = object()
+
+    observation = node._localize_depth(_detection(), "camera_color", image_stamp, 10.0)
+
+    assert observation is not None
+    assert observation.frame_id == "map"
+    assert observation.distance_m is None
+    assert observation.bearing_deg is None
+    assert observation.approach_goal == {}
+    assert observation.robot_pose_ready is False
+    assert node.object_frame_tf_valid is True
+    assert node.robot_pose_tf_valid is False
+    assert node.tf_valid is False
+
+
+def test_orbital_base_health_is_required_before_a_candidate_frame_can_approach() -> (
+    None
+):
+    node = _node(depth_stamp_s=10.1)
+    node.base_frame = "go2_orbital_base"
+    node.robot_pose_health_required = True
+    node.robot_pose_health_max_age_s = 1.0
+    node.robot_pose_health_payload = None
+    node.robot_pose_health_received_at_s = None
+    node._now_s = Mock(return_value=10.0)
+    map_only = object()
+    node._build_map_localized_observation = Mock(return_value=map_only)
+    image_stamp = object()
+
+    observation = node._localize_depth(_detection(), "camera_color", image_stamp, 10.0)
+
+    assert observation is map_only
+    assert node._lookup_transform.call_args_list == [
+        (("map", "camera_color"), {"at_time": image_stamp}),
+        (("map", "go2_orbital_base"), {"at_time": image_stamp}),
+    ]
+    assert node.robot_pose_tf_valid is False
+    assert node.tf_valid is False
+
+
+def test_orbital_base_health_contract_rejects_stale_or_wrong_pose_evidence() -> None:
+    payload = {
+        "schema": "tfg.perception.orbital_base_pose_health.v1",
+        "candidate_base_frame": "go2_orbital_base",
+        "motion_authority": "none",
+        "available": True,
+        "fresh": True,
+    }
+
+    assert (
+        orbital_base_pose_health_reason(
+            payload,
+            expected_base_frame="go2_orbital_base",
+            received_age_s=0.2,
+            max_age_s=1.0,
+        )
+        is None
+    )
+    assert "otro frame" in str(
+        orbital_base_pose_health_reason(
+            payload,
+            expected_base_frame="base_link",
+            received_age_s=0.2,
+            max_age_s=1.0,
+        )
+    )
+    assert "no fresco" in str(
+        orbital_base_pose_health_reason(
+            payload,
+            expected_base_frame="go2_orbital_base",
+            received_age_s=2.0,
+            max_age_s=1.0,
+        )
+    )

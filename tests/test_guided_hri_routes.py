@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from mock_hw.action_state import action_state_payload
-from mock_hw.sim_catalog import ROUTES
+from mock_hw.sim_catalog import ROUTES, SAFE_ZONE_FALLBACKS
 from voice_gateway.dialogue_manager import DialogueManager
 
 
@@ -35,8 +35,8 @@ def test_guided_routes_use_safe_transit_between_disconnected_areas() -> None:
     assert "transit_via" not in capabilities_route[3]
     transit = capabilities_route[2]["transit_via"]
     assert transit["zone_type"] == "safe"
-    assert transit["x_m"] == -2.0
-    assert transit["y_m"] == -0.5
+    assert transit["x_m"] == SAFE_ZONE_FALLBACKS[0]["x_m"]
+    assert transit["y_m"] == SAFE_ZONE_FALLBACKS[0]["y_m"]
 
 
 def test_guided_object_route_respects_object_affordances() -> None:
@@ -164,6 +164,27 @@ def test_dialogue_accepts_short_continue_only_during_guided_choice() -> None:
         assert turn.command is not None
         assert turn.command["action"].value == "continue_guided_route"
         assert turn.execution_ready is True
+
+
+def test_guided_capabilities_demo_phrase_is_not_consumed_by_generic_help() -> None:
+    graph = json.loads(
+        (REPO_ROOT / "config/hri/proactive_assistant_graph.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    manager = DialogueManager(graph)
+
+    turn = manager.process_turn(
+        "haz la demo guiada de capacidades",
+        session_id="guided-capabilities-command",
+    )
+
+    assert turn.candidate_action == "guided_demo_route"
+    assert turn.command is not None
+    assert turn.command["action"].value == "guided_demo_route"
+    assert turn.command["parameters"]["route_name"] == "guided_capabilities"
+    assert turn.execution_ready is True
+    assert turn.blocked is False
 
 
 def test_dialogue_does_not_continue_guided_route_from_short_word_without_context() -> (

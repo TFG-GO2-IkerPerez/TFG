@@ -1,0 +1,117 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <model name="tfg_go2_d1_visual">
+    <static>false</static>
+    <pose>0 0 0 0 0 0</pose>
+
+    <!-- The arm is intentionally a separate kinematic presentation model. Its
+         links have no collision, inertia or joints and therefore cannot move
+         the differential Go2 simulation substrate. -->
+    <link name="d1_mock_mount_link">
+      <pose>0 0 0.060 0 0 0</pose>
+      <gravity>false</gravity>
+      <kinematic>true</kinematic>
+      <self_collide>false</self_collide>
+      <visual name="d1_mock_mount_visual">
+        <geometry><mesh><uri>model://tfg_go2/meshes/z1/z1_Link00.dae</uri></mesh></geometry>
+      </visual>
+    </link>
+
+    <link name="d1_mock_pan_link">
+      <pose frame="d1_mock_mount_link">0 0 0.0585 0 0 0</pose>
+      <gravity>false</gravity>
+      <kinematic>true</kinematic>
+      <self_collide>false</self_collide>
+      <visual name="d1_mock_pan_visual">
+        <geometry><mesh><uri>model://tfg_go2/meshes/z1/z1_Link01.dae</uri></mesh></geometry>
+      </visual>
+    </link>
+
+    <link name="d1_mock_upper_arm_link">
+      <pose frame="d1_mock_pan_link">0 0 0.045 0 0 0</pose>
+      <gravity>false</gravity>
+      <kinematic>true</kinematic>
+      <self_collide>false</self_collide>
+      <visual name="d1_mock_upper_arm_visual">
+        <geometry><mesh><uri>model://tfg_go2/meshes/z1/z1_Link02.dae</uri></mesh></geometry>
+      </visual>
+    </link>
+
+    <link name="d1_mock_forearm_link">
+      <pose frame="d1_mock_upper_arm_link">-0.350 0 0 0 0 0</pose>
+      <gravity>false</gravity>
+      <kinematic>true</kinematic>
+      <self_collide>false</self_collide>
+      <visual name="d1_mock_forearm_visual">
+        <geometry><mesh><uri>model://tfg_go2/meshes/z1/z1_Link03.dae</uri></mesh></geometry>
+      </visual>
+    </link>
+
+    <link name="d1_mock_wrist_link">
+      <pose frame="d1_mock_forearm_link">0.218 0 0.057 0 0 0</pose>
+      <gravity>false</gravity>
+      <kinematic>true</kinematic>
+      <self_collide>false</self_collide>
+      <visual name="d1_mock_wrist_visual">
+        <geometry><mesh><uri>model://tfg_go2/meshes/z1/z1_Link04.dae</uri></mesh></geometry>
+      </visual>
+      <visual name="d1_mock_wrist_yaw_visual">
+        <pose>0.070 0 0 0 0 0</pose>
+        <geometry><mesh><uri>model://tfg_go2/meshes/z1/z1_Link05.dae</uri></mesh></geometry>
+      </visual>
+      <visual name="d1_mock_tool_roll_visual">
+        <pose>0.1192 0 0 0 0 0</pose>
+        <geometry><mesh><uri>model://tfg_go2/meshes/z1/z1_Link06.dae</uri></mesh></geometry>
+      </visual>
+      <visual name="d1_mock_gripper_stator_visual">
+        <pose>0.1702 0 0 0 0 0</pose>
+        <geometry><mesh><uri>model://tfg_go2/meshes/z1/z1_GripperStator.dae</uri></mesh></geometry>
+      </visual>
+    </link>
+
+    <link name="d1_mock_left_finger_link">
+      <pose frame="d1_mock_wrist_link">0.2192 0.018 0 0 0 0</pose>
+      <gravity>false</gravity>
+      <kinematic>true</kinematic>
+      <self_collide>false</self_collide>
+      <visual name="d1_mock_left_finger_visual">
+        <geometry><mesh><uri>model://tfg_go2/meshes/z1/z1_GripperMover.dae</uri></mesh></geometry>
+      </visual>
+    </link>
+
+    <link name="d1_mock_right_finger_link">
+      <pose frame="d1_mock_wrist_link">0.2192 -0.018 0 0 0 0</pose>
+      <gravity>false</gravity>
+      <kinematic>true</kinematic>
+      <self_collide>false</self_collide>
+      <visual name="d1_mock_right_finger_visual">
+        <geometry><mesh><uri>model://tfg_go2/meshes/z1/z1_GripperMover.dae</uri></mesh></geometry>
+      </visual>
+    </link>
+
+    <plugin name="tfg_d1_visual_pose_controller" filename="libtfg_d1_visual_pose_controller.so">
+      <ros>
+        <remapping>joint_command:=/tfg/sim_demo/d1_mock/joint_states</remapping>
+      </ros>
+      <target_model>tfg_go2</target_model>
+      <trunk_link>go2_trunk_link</trunk_link>
+      <mount_link>d1_mock_mount_link</mount_link>
+      <pan_link>d1_mock_pan_link</pan_link>
+      <upper_arm_link>d1_mock_upper_arm_link</upper_arm_link>
+      <forearm_link>d1_mock_forearm_link</forearm_link>
+      <wrist_link>d1_mock_wrist_link</wrist_link>
+      <left_finger_link>d1_mock_left_finger_link</left_finger_link>
+      <right_finger_link>d1_mock_right_finger_link</right_finger_link>
+      <joint_name>d1_mock_shoulder_pan</joint_name>
+      <joint_name>d1_mock_shoulder_lift</joint_name>
+      <joint_name>d1_mock_elbow</joint_name>
+      <joint_name>d1_mock_wrist</joint_name>
+      <joint_name>d1_mock_gripper_left</joint_name>
+      <joint_name>d1_mock_gripper_right</joint_name>
+      <initial_positions>0 0.25 -0.65 0.40 0.012 0.012</initial_positions>
+      <update_rate>60</update_rate>
+      <revolute_speed>1.4</revolute_speed>
+      <prismatic_speed>0.08</prismatic_speed>
+    </plugin>
+  </model>
+</sdf>

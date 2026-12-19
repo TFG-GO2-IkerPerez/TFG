@@ -31,7 +31,9 @@ La baseline actual incluye:
 - ASR `mock` para smokes y `faster-whisper` para microfono local;
 - TTS con Piper local como unica voz automatica (sin fallback del navegador; si Piper no da audio se muestra texto);
 - ROS2 Humble con CycloneDDS;
-- Gazebo + TurtleBot3 + Nav2 + RViz2;
+- Gazebo + perfil visual Go2 + base diferencial oculta + Nav2 + RViz2;
+- brazo Z1 como proxy visual D1-T exclusivamente en simulación; TurtleBot3 solo
+  como fallback explícito `turtlebot_legacy`;
 - mapa semantico oficial `tfg_semantic_lab.world` + `tfg_semantic_demo.yaml`;
 - camaras, ArUco y brazo D1 como mocks ROS sustituibles;
 - `SafetySupervisor` con geofence, velocity clamp, parada extrema y perfiles;

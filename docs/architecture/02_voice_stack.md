@@ -13,7 +13,7 @@ Smartphone o navegador
 -> task_manager
 -> ROS service
 -> /hri/high_level_command post-seguridad
--> adaptador TurtleBot/Nav2 o adaptador hardware posterior
+-> adaptador Go2 visual/Nav2 (Z1 como proxy D1-T simulado) o adaptador hardware posterior de locomoción, sensores y seguridad
 -> /cmd_vel
 -> nav2_collision_monitor
 -> /cmd_vel_safe
@@ -149,7 +149,7 @@ Usa `faster-whisper`: mantiene el mismo panel `/demo`, pero el boton de microfon
 ./scripts/run_voice_nav2_demo.sh --backend whisper
 ```
 
-Ese modo abre TurtleBot3/Nav2/RViz/Gazebo y conecta la ejecucion confirmada del panel al simulador.
+Ese modo abre el perfil por defecto Go2 visual/Nav2/RViz/Gazebo, con el brazo Z1 como proxy D1-T exclusivamente simulado, y conecta la ejecucion confirmada del panel al simulador. TurtleBot3 queda como fallback explicito mediante el perfil `turtlebot_legacy`.
 
 ```powershell
 $env:OPENAI_API_KEY="<clave>"
@@ -198,7 +198,7 @@ exploracion, busqueda visual y abort a zona segura):
 Adaptadores previstos:
 
 - `go_to_pose`, `return_home` y `patrol_route` -> Nav2 `NavigateToPose`
-- `move_forward`, `move_backward`, `turn_left`, `turn_right`, `stop` -> `/cmd_vel`, filtrado por `nav2_collision_monitor` a `/cmd_vel_safe`, que es lo unico que escucha el TurtleBot3 en simulacion (cadena fail-closed)
+- `move_forward`, `move_backward`, `turn_left`, `turn_right`, `stop` -> `/cmd_vel`, filtrado por `nav2_collision_monitor` a `/cmd_vel_safe`, que es lo unico que escucha la base Go2 visual en simulacion (cadena fail-closed); TurtleBot3 solo se usa con `turtlebot_legacy`
 - `approach_marker` -> marcador simulado + Nav2; futuro ArUco + Nav2
 - `inspect_marker` -> ArUco + MoveIt/D1
 - `pick_marker_object` -> aproximacion Nav2 + agarre D1/MoveIt
@@ -210,7 +210,7 @@ Adaptadores previstos:
 
 La demostracion ROS integrada mantiene una frontera explicita:
 
-- la base TurtleBot3 se mueve realmente dentro de Gazebo y se verifica por `/odom`;
+- la base Go2 visual se mueve realmente dentro de Gazebo y se verifica por `/odom`; el brazo Z1 es un proxy D1-T visual y simulado, sin conexion hardware;
 - los movimientos basicos cierran distancia y giro por odometria, manteniendo un timeout de seguridad para no depender del rendimiento grafico;
 - Nav2 planifica y ejecuta los destinos de alto nivel;
 - el adaptador cancela un objetivo Nav2 activo antes de ejecutar una orden manual o despachar otro objetivo incompatible;

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from voice_gateway.perceived_objects import (
     describe_detection,
     human_object_label,
@@ -65,6 +67,31 @@ def test_spoken_object_label_never_exposes_technical_identifier() -> None:
     assert description == "pelota azul, a la derecha, a 1.5 metros"
     assert "discovery" not in description
     assert "ball_blue" not in description
+
+
+@pytest.mark.parametrize(
+    ("bearing_deg", "expected_position"),
+    [
+        (90.0, "a la izquierda"),
+        (-90.0, "a la derecha"),
+        (180.0, "detras de mi"),
+        (-180.0, "detras de mi"),
+    ],
+)
+def test_spoken_relative_position_distinguishes_left_right_and_behind(
+    bearing_deg: float, expected_position: str
+) -> None:
+    description = describe_detection(
+        {
+            "object_id": "target",
+            "object_class": "ball",
+            "color": "orange",
+            "bearing_deg": bearing_deg,
+            "distance_m": 1.0,
+        }
+    )
+
+    assert expected_position in description
 
 
 def test_spoken_object_label_strips_catalog_affordance_suffix() -> None:

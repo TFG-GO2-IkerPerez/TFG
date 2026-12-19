@@ -304,7 +304,7 @@
             "formal_state": "confirming_action",
             "blocked": false,
             "candidate_action": "inspect",
-            "command_action": "take_snapshot",
+            "command_action": "inspect",
             "safety_allowed": true,
             "object_blocked_contains": "push"
           }
@@ -319,7 +319,7 @@
           "text": "robot, ve a la zona de inspeccion",
           "expect": {
             "object_class": "inspection_zone",
-            "formal_state": "object_reached",
+            "formal_state": "confirming_action",
             "blocked": false,
             "candidate_action": "go",
             "command_action": "go_to_pose",
@@ -368,7 +368,7 @@
             "formal_state": "confirming_action",
             "blocked": false,
             "candidate_action": "inspect",
-            "command_action": "take_snapshot",
+            "command_action": "inspect",
             "safety_allowed": true
           }
         }
@@ -437,7 +437,7 @@
             "formal_state": "confirming_action",
             "blocked": false,
             "candidate_action": "inspect",
-            "command_action": "take_snapshot",
+            "command_action": "inspect",
             "safety_allowed": true
           }
         }
@@ -467,7 +467,7 @@
             "formal_state": "confirming_action",
             "blocked": false,
             "candidate_action": "inspect",
-            "command_action": "take_snapshot",
+            "command_action": "inspect",
             "safety_allowed": true
           }
         }
@@ -497,7 +497,7 @@
             "formal_state": "confirming_action",
             "blocked": false,
             "candidate_action": "inspect",
-            "command_action": "take_snapshot",
+            "command_action": "inspect",
             "safety_allowed": true
           }
         }
@@ -514,7 +514,7 @@
             "formal_state": "confirming_action",
             "blocked": false,
             "candidate_action": "inspect",
-            "command_action": "take_snapshot",
+            "command_action": "inspect",
             "safety_allowed": true,
             "object_allowed_contains": "ask_for_marker"
           }
@@ -543,7 +543,7 @@
             "formal_state": "confirming_action",
             "blocked": false,
             "candidate_action": "inspect",
-            "command_action": "take_snapshot",
+            "command_action": "inspect",
             "safety_allowed": true,
             "object_allowed_contains": "approach_object"
           }
@@ -614,7 +614,7 @@
             "formal_state": "confirming_action",
             "blocked": false,
             "candidate_action": "inspect",
-            "command_action": "take_snapshot",
+            "command_action": "inspect",
             "safety_allowed": true
           }
         }
@@ -646,7 +646,7 @@
           "text": "robot, ve a la zona de carga",
           "expect": {
             "object_class": "charging_station",
-            "formal_state": "object_reached",
+            "formal_state": "confirming_action",
             "blocked": false,
             "candidate_action": "go",
             "command_action": "go_to_charging_station",

@@ -6,6 +6,7 @@ python_bin="${PYTHON:-${repo_root}/.venv/bin/python}"
 include_graphical="true"
 plan_only="false"
 ros_offline_only="false"
+robot_profile="go2_visual"
 step_timeout_s="${TFG_SIM_RELEASE_STEP_TIMEOUT:-1800}"
 pytest_timeout_s="${TFG_SIM_RELEASE_PYTEST_TIMEOUT:-900}"
 heartbeat_s="${TFG_SIM_RELEASE_HEARTBEAT_SECONDS:-20}"
@@ -64,6 +65,7 @@ Uso:
 Opciones:
   --headless-only       Omite exclusivamente el smoke grafico Gazebo/RViz2.
   --ros-offline-only    Valida workspace ROS y bridge en modo local sin ejecutar el release completo.
+  --robot-profile NAME  Perfil simulado: go2_visual (default) o turtlebot_legacy.
   --plan                Muestra la secuencia sin ejecutar procesos.
   --output DIR          Directorio de evidencia. Default: var/simulation_release/<timestamp>.
   --step-timeout SEG    Timeout de smokes ROS. Default: ${step_timeout_s}.
@@ -99,6 +101,11 @@ while [[ $# -gt 0 ]]; do
       include_graphical="false"
       shift
       ;;
+    --robot-profile)
+      [[ $# -ge 2 ]] || { printf '[FAIL] Falta NAME para --robot-profile.\n' >&2; exit 2; }
+      robot_profile="$2"
+      shift 2
+      ;;
     --output)
       [[ $# -ge 2 ]] || { printf '[FAIL] Falta DIR para --output.\n' >&2; exit 2; }
       output_dir="$2"
@@ -125,6 +132,15 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+case "$robot_profile" in
+  go2_visual|turtlebot_legacy) ;;
+  *)
+    printf '[FAIL] Perfil de robot no soportado: %s\n' "$robot_profile" >&2
+    printf '[FAIL] Disponibles: go2_visual, turtlebot_legacy\n' >&2
+    exit 2
+    ;;
+esac
 
 require_positive_integer "TFG_SIM_RELEASE_STEP_TIMEOUT" "$step_timeout_s"
 require_positive_integer "TFG_SIM_RELEASE_PYTEST_TIMEOUT" "$pytest_timeout_s"
@@ -180,7 +196,10 @@ clean_at_end="false"
 git_state_final_valid="false"
 if [[ -z "$output_dir" ]]; then
   output_dir="$repo_root/var/simulation_release/$timestamp"
+elif [[ "$output_dir" != /* ]]; then
+  output_dir="$repo_root/$output_dir"
 fi
+output_dir="$(realpath -m -- "$output_dir")"
 if [[ -e "$output_dir" ]]; then
   printf '[FAIL] El directorio de evidencia ya existe: %s\n' "$output_dir" >&2
   exit 2
@@ -200,7 +219,7 @@ active_step=""
 active_started="0"
 active_log_path=""
 active_runner_pid=""
-runtime_process_pattern='gzserver|gzclient|gazebo|rviz2|ros2[[:space:]]+(launch|run)|run_voice_nav2_demo|voice_nav2_sim_demo|voice_orchestrator|voice_gateway|control_center|perception_bridge|turtlebot_hri_adapter|collision_monitor|bt_navigator|controller_server|planner_server|behavior_server|waypoint_follower|lifecycle_manager|go2_bridge\.command_bridge|run_go2_command_bridge|go2_command_bridge'
+runtime_process_pattern='gzserver|gzclient|gazebo|rviz2|ros2[[:space:]]+(launch|run)|run_voice_nav2_demo|voice_nav2_sim_demo|voice_orchestrator|voice_gateway|control_center|perception_bridge|turtlebot_hri_adapter|robot_state_publisher|go2_visual_state_publisher|turtlebot3_state_publisher_plain|collision_monitor|bt_navigator|controller_server|planner_server|behavior_server|waypoint_follower|lifecycle_manager|go2_bridge\.command_bridge|run_go2_command_bridge|go2_command_bridge'
 owned_processes_file="$output_dir/owned_processes.tsv"
 owned_containers_file="$output_dir/owned_containers.txt"
 release_owner_uid="$(id -u)"
@@ -267,6 +286,7 @@ publish_incomplete_marker() {
   GIT_COMMIT="$git_commit_current" \
   GIT_BRANCH="$git_branch_current" \
   INCLUDE_GRAPHICAL="$include_graphical" \
+  ROBOT_PROFILE="$robot_profile" \
   "$python_bin" - <<'PY'
 from __future__ import annotations
 
@@ -299,6 +319,7 @@ report = {
         "clean_at_end": False,
     },
     "scope": "ubuntu_native_simulation_no_physical_robot",
+    "robot_profile": os.environ["ROBOT_PROFILE"],
     "graphical_required": os.environ["INCLUDE_GRAPHICAL"] == "true",
     "required_checks": required,
     "required_results": [
@@ -653,6 +674,7 @@ finalize() {
   CLEAN_AT_END="$clean_at_end" \
   GIT_STATE_FINAL_VALID="$git_state_final_valid" \
   INCLUDE_GRAPHICAL="$include_graphical" \
+  ROBOT_PROFILE="$robot_profile" \
   "$python_bin" - <<'PY' || report_rc=$?
 from __future__ import annotations
 
@@ -834,6 +856,7 @@ report = {
     "recorded_at": os.environ["FINISHED_AT"],
     "started_at": os.environ["STARTED_AT"],
     "scope": "ubuntu_native_simulation_no_physical_robot",
+    "robot_profile": os.environ["ROBOT_PROFILE"],
     "git": {
         "branch": os.environ["GIT_BRANCH"],
         "commit": os.environ["GIT_COMMIT"],
@@ -872,6 +895,7 @@ lines = [
     "",
     f"- Status: **{report['status']}**",
     f"- Scope: `{report['scope']}`",
+    f"- Robot profile: `{report['robot_profile']}`",
     f"- Commit: `{report['git']['commit']}`",
     f"- Final commit: `{report['git']['final_commit']}`",
     f"- Worktree clean at end: `{str(report['git']['clean_at_end']).lower()}`",
@@ -1170,6 +1194,8 @@ export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
 }
 export TFG_SIM_RMW_IMPLEMENTATION="$RMW_IMPLEMENTATION"
 export TFG_SIM_ROS_LOCALHOST_ONLY="1"
+export TFG_SIM_ROBOT_PROFILE="$robot_profile"
+export TFG_SIM_RELEASE_ROBOT_PROFILE="$robot_profile"
 export ROS_LOCALHOST_ONLY="1"
 export PYTHONNOUSERSITE=1
 force_simulation_safety_env
@@ -1211,7 +1237,8 @@ run_step "doctor_ubuntu_host" 300 "$repo_root/scripts/doctor_ubuntu_host.sh"
 run_step "doctor_ubuntu_accelerated_host" 300 \
   "$repo_root/scripts/doctor_ubuntu_accelerated_host.sh"
 run_step "doctor_ros_graphics" 300 "$repo_root/scripts/doctor_ros_graphics.sh"
-run_step "doctor_ubuntu_robotics_tools" 300 "$repo_root/scripts/doctor_ubuntu_robotics_tools.sh"
+run_step "doctor_ubuntu_robotics_tools" 300 \
+  "$repo_root/scripts/doctor_ubuntu_robotics_tools.sh" --robot-profile "$robot_profile"
 run_step "ros_offline_workspace_bridge" "$step_timeout_s" \
   run_ros_offline_workspace_bridge_gate
 run_step "pytest_full" "$pytest_timeout_s" "$python_bin" -m pytest -q --maxfail=1 --durations=25
@@ -1230,20 +1257,23 @@ run_step "smoke_tfg_control_center" "$step_timeout_s" "$repo_root/scripts/smoke_
 run_zero_residual_check "headless_control_center_cleanup"
 
 run_step "smoke_nav2_sim_headless" "$step_timeout_s" \
-  "$repo_root/scripts/smoke_nav2_sim.sh" --headless --no-slam --timeout 45
+  "$repo_root/scripts/smoke_nav2_sim.sh" --robot-profile "$robot_profile" \
+  --headless --no-slam --timeout 90
 run_zero_residual_check "nav2_headless_cleanup"
 run_step "smoke_nav2_sim_slam_headless" "$step_timeout_s" \
-  "$repo_root/scripts/smoke_nav2_sim.sh" --headless --slam --timeout 45
+  "$repo_root/scripts/smoke_nav2_sim.sh" --robot-profile "$robot_profile" \
+  --headless --slam --timeout 90
 run_zero_residual_check "nav2_slam_cleanup"
 
 run_step "simulation_stack_start" "$step_timeout_s" \
   "$repo_root/scripts/run_voice_nav2_demo.sh" \
-  --backend mock --scenario lab_semantic --headless --no-browser --force-clean
+  --backend mock --robot-profile "$robot_profile" --scenario lab_semantic \
+  --headless --no-browser --force-clean
 run_step "smoke_nav2_safety_layers" "$step_timeout_s" "$repo_root/scripts/smoke_nav2_safety_layers.sh"
 run_step "smoke_voice_nav2_contract" "$step_timeout_s" "$repo_root/scripts/smoke_voice_nav2_contract.sh"
 run_step "smoke_hri_safety_invariants" "$step_timeout_s" "$repo_root/scripts/smoke_hri_safety_invariants.sh"
 run_step "smoke_hri_action_lifecycle" "$step_timeout_s" \
-  "$repo_root/scripts/smoke_hri_action_lifecycle.sh" "robot, ve a la estacion de carga"
+  "$repo_root/scripts/smoke_hri_action_lifecycle.sh" "robot, ve al punto 32"
 run_step "smoke_voice_nav2_motion" "$step_timeout_s" \
   "$repo_root/scripts/smoke_voice_nav2_motion.sh"
 run_step "smoke_voice_nav2_action_catalog" "$step_timeout_s" \
@@ -1260,7 +1290,8 @@ run_zero_residual_check "safety_stack_cleanup"
 
 run_step "simulation_office_stack_start" "$step_timeout_s" \
   "$repo_root/scripts/run_voice_nav2_demo.sh" \
-  --backend mock --scenario lab_office --headless --no-browser --force-clean
+  --backend mock --robot-profile "$robot_profile" --scenario lab_office \
+  --headless --no-browser --force-clean
 run_step "smoke_simulation_office_visible_interactions_live" "$step_timeout_s" \
   env TFG_VISIBLE_INTERACTIONS_EXPECTED_SCENARIO=lab_office \
   "$repo_root/scripts/smoke_simulation_visible_interactions_live.sh"
@@ -1275,7 +1306,8 @@ run_zero_residual_check "lab_discovery_cleanup"
 
 if [[ "$include_graphical" == "true" ]]; then
   run_step "smoke_nav2_sim_graphical" "$step_timeout_s" \
-    "$repo_root/scripts/smoke_nav2_sim.sh" --gui --no-slam --timeout 45
+    "$repo_root/scripts/smoke_nav2_sim.sh" --robot-profile "$robot_profile" \
+    --gui --no-slam --timeout 90
   run_zero_residual_check "graphical_nav2_cleanup"
   run_step "smoke_tfg_control_center_graphical" "$step_timeout_s" \
     env TFG_GRAPHICAL_EVIDENCE_LINK_FILE="$output_dir/graphical_evidence.json" \

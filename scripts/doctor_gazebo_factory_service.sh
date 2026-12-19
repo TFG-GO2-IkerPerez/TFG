@@ -12,7 +12,8 @@ Uso:
   ./scripts/doctor_gazebo_factory_service.sh [--plain-cyclone] [--workspace-overlay] [--timeout segundos]
 
 Comprueba que Gazebo Classic cargue `gazebo_ros_factory` y exponga
-`/spawn_entity`, requisito para insertar TurtleBot3 y el escenario visual.
+`/spawn_entity`, requisito para insertar el Go2 visual y los escenarios
+locales. TurtleBot solo se conserva como perfil de recuperacion explicito.
 
 Opciones:
   --plain-cyclone  Usa CycloneDDS sin XML de descubrimiento local.

@@ -3,9 +3,10 @@
 ## Alcance
 
 Esta guia sirve para probar manualmente el motor HRI completo sin robot fisico.
-La base se mueve realmente dentro de Gazebo mediante TurtleBot3, `/cmd_vel`,
-`/odom` y Nav2. Las camaras, ArUco y el brazo D1 siguen siendo mocks ROS
-explicitos y sustituibles.
+La base por defecto se mueve realmente dentro de Gazebo mediante el perfil Go2
+visual, `/cmd_vel`, `/odom` y Nav2. El brazo Z1 actua como proxy D1-T
+exclusivamente simulado. Las camaras y ArUco siguen siendo mocks ROS explicitos
+y sustituibles. TurtleBot3 solo queda disponible como fallback explicito.
 
 No uses los iconos `V2 18` a `V2 21` durante esta auditoria: pertenecen al
 perfil de laboratorio Go2.
@@ -36,7 +37,7 @@ La ruta tecnica determinista sin microfono usa:
 
 En Gazebo:
 
-- TurtleBot3 dentro del laboratorio semantico;
+- Go2 visual dentro del laboratorio semantico, con Z1 como proxy D1-T simulado;
 - paredes, pasillos, columnas y obstaculos;
 - estaciones de carga, inspeccion, muestra y riesgo.
 - objetos conversacionales locales: botella verde, pelota naranja, caja azul y
@@ -48,9 +49,10 @@ En RViz2:
 - laser `/scan`, plan Nav2 y trayectoria recorrida;
 - etiquetas semanticas cortas;
 - brazo D1 mock;
-- camaras mock frontal y externa en directo.
+- camara orbital primaria y camara frontal/onboard auxiliar en directo;
+- detecciones YOLO orbitales separadas de la geometria autoritativa simulada.
 
-En el panel `http://127.0.0.1:8000/demo`:
+En el Centro de Control principal `http://127.0.0.1:8010/control`:
 
 - texto reconocido;
 - intencion y parametros;
@@ -58,6 +60,9 @@ En el panel `http://127.0.0.1:8000/demo`:
 - confirmacion previa a acciones sensibles;
 - actividad reciente, entorno conocido y dialogo;
 - boton rojo de parada logica/directa.
+
+`http://127.0.0.1:8000/demo` queda como diagnostico tecnico del gateway, no
+como interfaz principal de uso.
 
 ## Secuencia manual recomendada
 

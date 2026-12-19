@@ -117,8 +117,10 @@ deshabilitado hasta recibir inventario localizado y health de percepcion
 `READY`. La aceptacion no sustituye a `SafetySupervisor`, geofence, costmaps ni
 confirmaciones.
 
-Al pulsar `Levantar todo`, el Centro llama al flujo estable de Gazebo, TurtleBot3,
-Nav2, RViz2, mocks ROS y gateway HRI. El usuario ve estado simple, boton rojo,
+Al pulsar `Levantar todo`, el Centro llama al flujo estable de Gazebo, Go2 visual,
+Nav2, RViz2, mocks ROS y gateway HRI. El brazo Z1 se muestra como proxy D1-T
+exclusivamente simulado. TurtleBot3 solo se activa mediante su perfil fallback
+explicito. El usuario ve estado simple, boton rojo,
 ordenes sugeridas y acceso a la consola HRI completa.
 
 El boton inicia el escenario seleccionado mediante el endpoint

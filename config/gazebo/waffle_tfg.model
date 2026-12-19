@@ -402,6 +402,203 @@
         <pose>0.069 -0.047 0.107 0 0 0</pose>
       </link>
 
+      <!-- D1 mock: visual-only kinematic arm for the TurtleBot simulation. -->
+      <link name="d1_mock_mount_link">
+        <pose>-0.075 0 0.225 0 0 0</pose>
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>0.001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.001</iyy><iyz>0</iyz><izz>0.001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+        <visual name="d1_mock_mount_visual">
+          <pose>0 0 0.025 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.15 0.13 0.05</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.10 0.13 0.16 1</ambient>
+            <diffuse>0.18 0.23 0.28 1</diffuse>
+            <specular>0.35 0.40 0.45 1</specular>
+          </material>
+        </visual>
+      </link>
+
+      <link name="d1_mock_pan_link">
+        <pose>-0.075 0 0.275 0 0 0</pose>
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>0.001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.001</iyy><iyz>0</iyz><izz>0.001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+        <visual name="d1_mock_pan_visual">
+          <pose>0 0 0.015 0 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.05</radius>
+              <length>0.03</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.92 0.48 0.05 1</ambient>
+            <diffuse>1.0 0.62 0.08 1</diffuse>
+            <emissive>0.10 0.04 0 1</emissive>
+          </material>
+        </visual>
+      </link>
+
+      <link name="d1_mock_upper_arm_link">
+        <pose>-0.075 0 0.290 0 0 0</pose>
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>0.001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.001</iyy><iyz>0</iyz><izz>0.001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+        <visual name="d1_mock_upper_arm_visual">
+          <pose>0.12 0 0 0 1.5708 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.035</radius>
+              <length>0.24</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.02 0.48 0.62 1</ambient>
+            <diffuse>0.04 0.72 0.88 1</diffuse>
+            <emissive>0 0.07 0.10 1</emissive>
+          </material>
+        </visual>
+        <visual name="d1_mock_shoulder_visual">
+          <geometry>
+            <sphere>
+              <radius>0.047</radius>
+            </sphere>
+          </geometry>
+          <material>
+            <ambient>0.92 0.48 0.05 1</ambient>
+            <diffuse>1.0 0.62 0.08 1</diffuse>
+            <emissive>0.10 0.04 0 1</emissive>
+          </material>
+        </visual>
+      </link>
+
+      <link name="d1_mock_forearm_link">
+        <pose>0.165 0 0.290 0 0 0</pose>
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>0.001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.001</iyy><iyz>0</iyz><izz>0.001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+        <visual name="d1_mock_forearm_visual">
+          <pose>0.105 0 0 0 1.5708 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.03</radius>
+              <length>0.21</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.02 0.48 0.62 1</ambient>
+            <diffuse>0.04 0.72 0.88 1</diffuse>
+            <emissive>0 0.07 0.10 1</emissive>
+          </material>
+        </visual>
+        <visual name="d1_mock_elbow_visual">
+          <geometry>
+            <sphere>
+              <radius>0.042</radius>
+            </sphere>
+          </geometry>
+          <material>
+            <ambient>0.92 0.48 0.05 1</ambient>
+            <diffuse>1.0 0.62 0.08 1</diffuse>
+            <emissive>0.10 0.04 0 1</emissive>
+          </material>
+        </visual>
+      </link>
+
+      <link name="d1_mock_wrist_link">
+        <pose>0.375 0 0.290 0 0 0</pose>
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>0.001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.001</iyy><iyz>0</iyz><izz>0.001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+        <visual name="d1_mock_wrist_visual">
+          <pose>0.04 0 0 0 1.5708 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.04</radius>
+              <length>0.08</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.92 0.48 0.05 1</ambient>
+            <diffuse>1.0 0.62 0.08 1</diffuse>
+            <emissive>0.10 0.04 0 1</emissive>
+          </material>
+        </visual>
+      </link>
+
+      <link name="d1_mock_left_finger_link">
+        <pose>0.455 0 0.290 0 0 0</pose>
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>0.001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.001</iyy><iyz>0</iyz><izz>0.001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+        <visual name="d1_mock_left_finger_visual">
+          <pose>0.055 0 0 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.11 0.018 0.035</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.70 0.76 0.82 1</ambient>
+            <diffuse>0.90 0.94 0.98 1</diffuse>
+            <specular>0.45 0.48 0.50 1</specular>
+          </material>
+        </visual>
+      </link>
+
+      <link name="d1_mock_right_finger_link">
+        <pose>0.455 0 0.290 0 0 0</pose>
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>0.001</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.001</iyy><iyz>0</iyz><izz>0.001</izz></inertia>
+        </inertial>
+        <gravity>false</gravity>
+        <kinematic>false</kinematic>
+        <self_collide>false</self_collide>
+        <visual name="d1_mock_right_finger_visual">
+          <pose>0.055 0 0 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.11 0.018 0.035</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.70 0.76 0.82 1</ambient>
+            <diffuse>0.90 0.94 0.98 1</diffuse>
+            <specular>0.45 0.48 0.50 1</specular>
+          </material>
+        </visual>
+      </link>
+
       <joint name="base_joint" type="fixed">
         <parent>base_footprint</parent>
         <child>base_link</child>
@@ -451,6 +648,125 @@
         <pose>0.064 -0.065 0.094 0 0 0</pose>
         <axis>
           <xyz>0 0 1</xyz>
+        </axis>
+      </joint>
+
+      <joint name="d1_mock_mount_joint" type="fixed">
+        <parent>base_link</parent>
+        <child>d1_mock_mount_link</child>
+      </joint>
+
+      <joint name="d1_mock_shoulder_pan" type="revolute">
+        <parent>d1_mock_mount_link</parent>
+        <child>d1_mock_pan_link</child>
+        <axis>
+          <xyz>0 0 1</xyz>
+          <initial_position>0.0</initial_position>
+          <limit>
+            <lower>-1.2</lower>
+            <upper>1.2</upper>
+            <effort>0</effort>
+            <velocity>1.5</velocity>
+          </limit>
+          <dynamics>
+            <damping>1.0</damping>
+            <friction>0.2</friction>
+          </dynamics>
+        </axis>
+      </joint>
+
+      <joint name="d1_mock_shoulder_lift" type="revolute">
+        <parent>d1_mock_pan_link</parent>
+        <child>d1_mock_upper_arm_link</child>
+        <axis>
+          <xyz>0 -1 0</xyz>
+          <initial_position>0.1</initial_position>
+          <limit>
+            <lower>-0.2</lower>
+            <upper>1.2</upper>
+            <effort>0</effort>
+            <velocity>1.5</velocity>
+          </limit>
+          <dynamics>
+            <damping>1.0</damping>
+            <friction>0.2</friction>
+          </dynamics>
+        </axis>
+      </joint>
+
+      <joint name="d1_mock_elbow" type="revolute">
+        <parent>d1_mock_upper_arm_link</parent>
+        <child>d1_mock_forearm_link</child>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <initial_position>-0.2</initial_position>
+          <limit>
+            <lower>-1.2</lower>
+            <upper>0.3</upper>
+            <effort>0</effort>
+            <velocity>1.5</velocity>
+          </limit>
+          <dynamics>
+            <damping>1.0</damping>
+            <friction>0.2</friction>
+          </dynamics>
+        </axis>
+      </joint>
+
+      <joint name="d1_mock_wrist" type="revolute">
+        <parent>d1_mock_forearm_link</parent>
+        <child>d1_mock_wrist_link</child>
+        <axis>
+          <xyz>0 -1 0</xyz>
+          <initial_position>0.0</initial_position>
+          <limit>
+            <lower>-0.6</lower>
+            <upper>0.6</upper>
+            <effort>0</effort>
+            <velocity>1.8</velocity>
+          </limit>
+          <dynamics>
+            <damping>1.0</damping>
+            <friction>0.2</friction>
+          </dynamics>
+        </axis>
+      </joint>
+
+      <joint name="d1_mock_gripper_left" type="prismatic">
+        <parent>d1_mock_wrist_link</parent>
+        <child>d1_mock_left_finger_link</child>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <initial_position>0.04</initial_position>
+          <limit>
+            <lower>0.0</lower>
+            <upper>0.045</upper>
+            <effort>0</effort>
+            <velocity>0.1</velocity>
+          </limit>
+          <dynamics>
+            <damping>1.0</damping>
+            <friction>0.2</friction>
+          </dynamics>
+        </axis>
+      </joint>
+
+      <joint name="d1_mock_gripper_right" type="prismatic">
+        <parent>d1_mock_wrist_link</parent>
+        <child>d1_mock_right_finger_link</child>
+        <axis>
+          <xyz>0 -1 0</xyz>
+          <initial_position>0.04</initial_position>
+          <limit>
+            <lower>0.0</lower>
+            <upper>0.045</upper>
+            <effort>0</effort>
+            <velocity>0.1</velocity>
+          </limit>
+          <dynamics>
+            <damping>1.0</damping>
+            <friction>0.2</friction>
+          </dynamics>
         </axis>
       </joint>
 

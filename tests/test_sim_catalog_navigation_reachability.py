@@ -24,10 +24,10 @@ from mock_hw.sim_catalog import (
     MARKER_GOALS,
     ROUTES,
     SCENARIOS,
-    SEMANTIC_OBSTACLES,
     point_inside_geofence,
     scenario_visual_catalog,
 )
+from mock_hw.simulation_interaction import translation_path_has_clearance
 import sim_world_generator as swg
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -426,6 +426,29 @@ def test_every_visible_goal_is_reachable_as_a_chain_on_generated_map(
     )
 
 
+@pytest.mark.parametrize("scenario", sorted(SCENARIOS))
+def test_every_visible_station_retains_a_route_back_to_safe_zone(
+    scenario: str,
+    tmp_path: Path,
+) -> None:
+    _definition, stations, interactables, _obstacles = scenario_visual_catalog(scenario)
+    if "safe_zone" not in stations:
+        pytest.fail(f"{scenario} does not expose the mandatory safe zone")
+
+    dynamic_blockers = [
+        _object_blocker(key, item) for key, item in interactables.items()
+    ]
+    grid, blocked = _build_navigation_grid(tmp_path, scenario, dynamic_blockers)
+    safe_goal = _goal(stations["safe_zone"])
+    for station_key, station in stations.items():
+        assert _astar_reachable(
+            grid,
+            blocked,
+            _goal(station),
+            safe_goal,
+        ), f"{scenario}:{station_key} has no route back to safe_zone"
+
+
 def test_discovery_motion_affordances_publish_executable_goals_for_all_slots(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -550,11 +573,54 @@ def test_office_goal_chain_remains_reachable_with_wide_corridor_margin(
     )
 
 
+@pytest.mark.parametrize("scenario", sorted(SCENARIOS))
+def test_every_visible_ball_retains_its_canonical_push_corridor(
+    scenario: str,
+) -> None:
+    _definition, _stations, interactables, obstacles = scenario_visual_catalog(scenario)
+    ball = interactables.get("ball_orange")
+    if ball is None:
+        return
+
+    approach = ball["approach_goal"]
+    object_x = float(ball["x_m"])
+    object_y = float(ball["y_m"])
+    dx = object_x - float(approach["x_m"])
+    dy = object_y - float(approach["y_m"])
+    norm = math.hypot(dx, dy)
+    assert norm > 0.0
+    translation = (0.42 * dx / norm, 0.42 * dy / norm)
+
+    footprints: list[tuple[float, float, float]] = []
+    for key, item in interactables.items():
+        if key == "ball_orange":
+            continue
+        collision = item["collision"]
+        footprints.append(
+            (
+                float(item["x_m"]),
+                float(item["y_m"]),
+                max(float(collision[0]), float(collision[1])) / 2.0,
+            )
+        )
+    footprints.extend(
+        (
+            float(obstacle["x_m"]),
+            float(obstacle["y_m"]),
+            max(float(obstacle["sx"]), float(obstacle["sy"])) / 2.0,
+        )
+        for obstacle in obstacles
+    )
+
+    assert translation_path_has_clearance(
+        (object_x, object_y),
+        translation,
+        tuple(footprints),
+        min_clearance_m=0.12,
+    ), f"{scenario}: canonical ball push corridor is blocked"
+
+
 def test_guided_object_route_uses_canonical_targets_and_real_nav_goals() -> None:
-    blockers = [
-        *SEMANTIC_OBSTACLES,
-        *[_object_blocker(key, item) for key, item in INTERACTABLE_OBJECTS.items()],
-    ]
     route_targets = set()
     for step in ROUTES["guided_objects"]:
         target_name = str(step["target_name"])
@@ -563,6 +629,64 @@ def test_guided_object_route_uses_canonical_targets_and_real_nav_goals() -> None
         assert step["object_class"] == target["object_class"]
         assert _goal(step) == _goal(target)
         assert any(option.get("command") for option in step["guided_options"])
-        _assert_goal_is_navigable(f"guided:{target_name}", _goal(step), blockers)
+        for scenario in ("lab_semantic", "lab_office", "lab_stress"):
+            _definition, _stations, interactables, obstacles = scenario_visual_catalog(
+                scenario
+            )
+            if target_name not in interactables:
+                continue
+            blockers = [
+                *obstacles,
+                *[_object_blocker(key, item) for key, item in interactables.items()],
+            ]
+            _assert_goal_is_navigable(
+                f"{scenario}:guided:{target_name}", _goal(step), blockers
+            )
 
     assert route_targets == set(INTERACTABLE_OBJECTS)
+    for scenario in ("lab_semantic", "lab_office"):
+        _definition, _stations, interactables, _obstacles = scenario_visual_catalog(
+            scenario
+        )
+        assert route_targets <= set(
+            interactables
+        ), f"{scenario} must expose every guided-object route target"
+
+
+@pytest.mark.parametrize("scenario", sorted(SCENARIOS))
+def test_active_route_waypoints_keep_clear_corridors_to_safe_zone(
+    scenario: str,
+    tmp_path: Path,
+) -> None:
+    """Every active route/exploration/patrol waypoint must reach SAFE.
+
+    Route markers, checkpoints and floor zones are goals only; physical scenario
+    obstacles and interactables are the only blockers. A route around an obstacle
+    is valid; requiring a straight line would reject the obstacle-course maps.
+    """
+    _definition, stations, interactables, _obstacles = scenario_visual_catalog(scenario)
+    safe_goal = _goal(stations["safe_zone"])
+    dynamic_blockers = [
+        _object_blocker(key, item) for key, item in interactables.items()
+    ]
+    grid, blocked = _build_navigation_grid(tmp_path, scenario, dynamic_blockers)
+    active_goals = {
+        (round(goal["x_m"], 6), round(goal["y_m"], 6))
+        for _name, goal in _scenario_targets(stations, interactables)
+    }
+
+    for route_name, steps in ROUTES.items():
+        if route_name == "guided_objects":
+            continue
+        for index, step in enumerate(steps):
+            waypoint = _goal(step)
+            waypoint_key = (round(waypoint["x_m"], 6), round(waypoint["y_m"], 6))
+            if waypoint_key not in active_goals or waypoint_key == (
+                round(safe_goal["x_m"], 6),
+                round(safe_goal["y_m"], 6),
+            ):
+                continue
+            assert _astar_reachable(grid, blocked, waypoint, safe_goal), (
+                f"{scenario}:{route_name}[{index}] cannot recover "
+                f"{waypoint} -> {safe_goal}"
+            )

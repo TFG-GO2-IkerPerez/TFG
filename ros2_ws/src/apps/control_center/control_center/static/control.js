@@ -72,6 +72,7 @@ const realPresenceCheck = document.getElementById("real-presence-check");
 const realMapCheck = document.getElementById("real-map-check");
 const realFullCheck = document.getElementById("real-full-check");
 const realModeOutput = document.getElementById("real-mode-output");
+const realRuntimeProfileStatus = document.getElementById("real-runtime-profile-status");
 const realPhaseStatus = document.getElementById("real-phase-status");
 const realMotionPermission = document.getElementById("real-motion-permission");
 const realTelemetryStatus = document.getElementById("real-telemetry-status");
@@ -83,6 +84,7 @@ const realRosActionStatus = document.getElementById("real-ros-action-status");
 const realBlockingGates = document.getElementById("real-blocking-gates");
 const realEmergencyResult = document.getElementById("real-emergency-result");
 const recordButton = document.getElementById("record-button");
+const recordAvailabilityStatus = document.getElementById("record-availability-status");
 const recordingStatus = document.getElementById("recording-status");
 const microphoneSelect = document.getElementById("microphone-select");
 const microphoneStatus = document.getElementById("microphone-status");
@@ -146,6 +148,11 @@ const simulationSnapshotEvidence = document.getElementById("simulation-snapshot-
 const simulationSnapshotImage = document.getElementById("simulation-snapshot-image");
 const simulationSnapshotStatus = document.getElementById("simulation-snapshot-status");
 const simulationSnapshotLink = document.getElementById("simulation-snapshot-link");
+const simulationSnapshotFront = document.getElementById("simulation-snapshot-front");
+const simulationSnapshotExternal = document.getElementById("simulation-snapshot-external");
+const simulationSnapshotExternalImage = document.getElementById("simulation-snapshot-external-image");
+const simulationSnapshotExternalStatus = document.getElementById("simulation-snapshot-external-status");
+const simulationSnapshotExternalLink = document.getElementById("simulation-snapshot-external-link");
 const perceptionScanStatus = document.getElementById("perception-scan-status");
 const perceptionScanProgress = document.getElementById("perception-scan-progress");
 const perceptionScanProgressLabel = document.getElementById("perception-scan-progress-label");
@@ -186,6 +193,8 @@ let hriBusy = false;
 let centerOnline = false;
 let clientBusy = false;
 let scenarioSelectTouched = false;
+let go2InterfaceTouched = false;
+let realModeSelectTouched = false;
 let candidateCommandText = "";
 let candidateActionName = "";
 let semanticCanonicalCommandText = "";
@@ -197,6 +206,7 @@ let currentAudio = null;
 let robotSpeaking = false;
 let ttsAbortController = null;
 let ttsGeneration = 0;
+let lastPiperSpeechText = "";
 let pttRequested = false;
 let pttRequestToken = 0;
 let pttPointerId = null;
@@ -209,7 +219,7 @@ let lastSupervisorEvent = null;
 let currentOperationalGuide = null;
 let lastRuntimeSpeechKey = "";
 let lastReadyAnnouncementKey = "";
-let simulationSnapshotObjectUrl = "";
+const simulationSnapshotObjectUrls = { front: "", external: "" };
 let simulationSnapshotRequestGeneration = 0;
 let lastSnapshotActionKey = "";
 const gatewayBase = "http://127.0.0.1:8000";
@@ -869,6 +879,58 @@ function lockButton(button, disabled, reason = "") {
   button.title = disabled ? reason : "";
 }
 
+function microphoneAvailability(state, context) {
+  const locks = state?.ui_locks || {};
+  const transitionReason = locks.message || "Cambio de runtime en curso.";
+  if (!context.online) {
+    return {
+      available: false,
+      code: "control_center_offline",
+      message: "Voz no disponible: el Centro de Control esta desconectado.",
+    };
+  }
+  if (locks.transitioning === true) {
+    return {
+      available: false,
+      code: "transitioning",
+      message: `Voz pausada durante la transicion: ${transitionReason}`,
+    };
+  }
+  if (state?.gateway?.available !== true) {
+    return {
+      available: false,
+      code: "gateway_unavailable",
+      message: "Voz no disponible: el gateway HRI esta parado.",
+    };
+  }
+  if (context.clientBusy) {
+    return {
+      available: false,
+      code: "request_in_flight",
+      message: "Voz pausada mientras termina la solicitud actual.",
+    };
+  }
+  if (context.hriBusy) {
+    return {
+      available: false,
+      code: "hri_busy",
+      message: "Voz pausada mientras se procesa la orden anterior.",
+    };
+  }
+  if (locks.can_use_hri !== true) {
+    return {
+      available: false,
+      code: "hri_locked",
+      message: "Voz no disponible para el estado actual del sistema.",
+    };
+  }
+  return {
+    available: true,
+    code: "ready",
+    message: "Voz disponible.",
+  };
+}
+
 function renderUiLocks(state) {
   const locks = state?.ui_locks || {};
   const actionState = runtimeStateFromControlState(state);
@@ -877,6 +939,8 @@ function renderUiLocks(state) {
   const transitionReason = locks.message || "Operacion en curso.";
   const offlineReason = "Centro de Control desconectado. Reabre el icono o pulsa Reintentar.";
   const busyReason = clientBusy ? "Solicitud enviada. Esperando respuesta del Centro." : "";
+  const realInterfaceReady = Boolean(go2Interface?.value.trim());
+  const realReadonlyConfirmed = realReadonlyCheck?.checked === true;
   const runtimeBusy = isRuntimeBusy(actionState);
   const runtimeEmergency = isRuntimeEmergency(actionState);
   const runtimeReason = runtimeBusy
@@ -886,16 +950,47 @@ function renderUiLocks(state) {
       : "";
   const reason = !online ? offlineReason : busyReason || runtimeReason || transitionReason;
   const canStartSimulation = online && !clientBusy && locks.can_start_simulation !== false;
-  const canStartReal = online && !clientBusy && locks.can_start_real_safe !== false;
+  const canStartReal = online
+    && !clientBusy
+    && locks.can_start_real_safe !== false
+    && realInterfaceReady
+    && realReadonlyConfirmed;
+  const realStartReason = !online || clientBusy || locks.can_start_real_safe === false
+    ? reason
+    : !realInterfaceReady
+      ? "Indica y verifica presencialmente la interfaz Ethernet del Go2."
+      : !realReadonlyConfirmed
+        ? "Confirma que el arranque es solo lectura y no autoriza movimiento."
+        : reason;
   const canStop = online && !clientBusy && locks.can_stop !== false;
   const canOpenTools = online && !clientBusy && locks.can_open_tools !== false;
-  const canUseHri = online && !clientBusy && locks.can_use_hri === true && !hriBusy;
+  const microphone = microphoneAvailability(state, {
+    online,
+    clientBusy,
+    hriBusy,
+  });
+  const canUseHri = microphone.available;
   const candidatePriority = isPriorityCommandText(candidateCommandText) || isPriorityAction(candidateActionName);
   const candidateBlockedByRuntime = (runtimeBusy || runtimeEmergency) && !candidatePriority;
   const hardwareConfirmationPending = Boolean(pendingHardwareConfirmation);
   const simulationDialogueAutoExecute = actionGraphMode === "SIMULATION";
   const canRosbag = online && !clientBusy && locks.can_start_rosbag === true;
   const selectedRealModeNeedsMotion = realModeSelect?.value !== "HARDWARE_SAFE_LAB";
+  const launchedRealProfile = String(
+    locks.real_runtime_profile
+    || state?.real_operational_truth?.runtime_profile?.launched_profile
+    || "",
+  );
+  const gatewayRealProfile = String(
+    locks.real_gateway_profile
+    || state?.real_operational_truth?.runtime_profile?.gateway_deployment_profile
+    || "",
+  );
+  const selectedProfileMatchesRuntime = Boolean(
+    realModeSelect?.value
+    && launchedRealProfile === realModeSelect.value
+    && gatewayRealProfile === realModeSelect.value,
+  );
   const selectedApprovalProfile = realApprovalProfileByMode[realModeSelect?.value];
   const approvalProfiles = Array.isArray(state?.go2_command_set?.approval?.profiles)
     ? state.go2_command_set.approval.profiles
@@ -905,18 +1000,25 @@ function renderUiLocks(state) {
       state?.go2_command_set?.approval?.valid === true
       && approvalProfiles.includes(selectedApprovalProfile)
     );
-  const realGateReason = !locks.release_gate_eligible
+  const realGateReason = !launchedRealProfile || launchedRealProfile === "IDLE"
+    ? "Primero inicia el runtime Go2 seguro. La seleccion de fase no arranca procesos."
+    : !selectedProfileMatchesRuntime
+      ? `El perfil seleccionado no coincide con el runtime vivo (${launchedRealProfile} / ${gatewayRealProfile || "gateway sin perfil"}).`
+      : !locks.release_gate_eligible
     ? "Falta release evidence HRI v2 completa, integra y fresca."
     : !locks.command_set_approval_valid
       ? "Falta aprobacion privada vigente del command-set para esta fase."
       : !approvalCoversSelectedMode
         ? "La aprobacion privada no autoriza la fase real seleccionada."
       : reason;
-  const canArmSelectedRealMode = !selectedRealModeNeedsMotion
-    || (locks.can_arm_real_motion === true && approvalCoversSelectedMode);
+  const canArmSelectedRealMode = selectedProfileMatchesRuntime
+    && (
+      !selectedRealModeNeedsMotion
+      || (locks.can_arm_real_motion === true && approvalCoversSelectedMode)
+    );
 
   lockButton(startSimulationButton, !canStartSimulation, reason);
-  lockButton(startRealButton, !canStartReal, reason);
+  lockButton(startRealButton, !canStartReal, realStartReason);
   lockButton(stopButton, !canStop, reason);
   lockButton(closeToolsButton, !canOpenTools, reason);
   lockButton(startRosbagButton, !canRosbag, reason);
@@ -941,7 +1043,11 @@ function renderUiLocks(state) {
     hideActionGraphConfirm();
   }
   lockButton(abortSafeButton, !online || clientBusy || !state?.gateway?.available, reason);
-  lockButton(recordButton, !canUseHri, reason);
+  lockButton(recordButton, !canUseHri, microphone.message);
+  if (recordAvailabilityStatus) {
+    recordAvailabilityStatus.textContent = microphone.message;
+    recordAvailabilityStatus.dataset.state = microphone.code;
+  }
   quickCommandButtons.forEach((button) => {
     const priority = isPriorityCommandText(button.dataset.command || "");
     lockButton(button, !canUseHri || ((runtimeBusy || runtimeEmergency) && !priority), reason);
@@ -997,20 +1103,25 @@ function formatNextActions(actions) {
 }
 
 function buildRuntimeSpokenResponse(state) {
-  const message = String(state?.spoken_response || state?.public_message || "").trim();
+  const planned = String(state?.spoken_response || "").trim();
+  if (planned) {
+    return planned;
+  }
+  const message = String(state?.public_message || "").trim();
   const fallback = state?.phase === "completed"
-    ? "Ya he terminado. Estoy listo para otra tarea."
+    ? "La tarea ha terminado. Estoy listo para continuar."
     : state?.phase === "blocked"
-      ? "No puedo completar esa tarea ahora. Puedo ayudarte con otra opcion."
+      ? "No puedo iniciar esa tarea. Dime otra opcion o pideme que mire alrededor."
       : state?.phase === "failed"
-        ? "No he podido terminar la tarea. Estoy detenido y puedes pedirme el estado."
+        ? "No he podido terminar la tarea. No dare por hecho el resultado; puedes elegir otra opcion."
         : state?.phase === "canceled"
-          ? "He cancelado la tarea. Estoy disponible para otra indicacion."
+          ? "La tarea queda cancelada. Estoy listo para otra indicacion."
         : state?.phase === "emergency_stopped"
           ? "He aplicado la parada de emergencia. Revisa el entorno antes de continuar."
-          : "He actualizado mi estado.";
-  const next = formatNextActions(state?.suggested_next_actions);
-  return next && next !== "-" ? `${message || fallback} Ahora puedes ${next}.` : (message || fallback);
+          : state?.phase === "awaiting_choice"
+            ? "El recorrido esta en pausa. Dime siguiente o cancela la demostracion."
+            : "La tarea sigue en curso.";
+  return message || fallback;
 }
 
 const queueList = document.getElementById("queue-list");
@@ -2256,7 +2367,9 @@ function renderRuntimeAction(state, options = {}) {
       refreshSimulationSnapshot();
     }
   }
-  if (terminalRuntimePhases.has(phase) && options.fromEvent) {
+  const narratesExplorationArrival = phase === "dwell"
+    && String(normalized.action || "") === "explore_environment";
+  if ((terminalRuntimePhases.has(phase) || narratesExplorationArrival) && options.fromEvent) {
     const speechKey = `${normalized.action_id || "none"}:${phase}:${normalized.updated_at || ""}`;
     if (speechKey !== lastRuntimeSpeechKey) {
       lastRuntimeSpeechKey = speechKey;
@@ -2268,17 +2381,22 @@ function renderRuntimeAction(state, options = {}) {
 }
 
 function renderRealOperationalTruth(truth) {
-  if (!realPhaseStatus || !realMotionPermission || !realTelemetryStatus || !realBridgeStatus || !realCommandSetStatus || !realReleaseGateStatus || !realApprovalStatus || !realRosActionStatus || !realBlockingGates) {
+  if (!realRuntimeProfileStatus || !realPhaseStatus || !realMotionPermission || !realTelemetryStatus || !realBridgeStatus || !realCommandSetStatus || !realReleaseGateStatus || !realApprovalStatus || !realRosActionStatus || !realBlockingGates) {
     return;
   }
   const configured = truth?.configured_phase || {};
+  const runtimeProfile = truth?.runtime_profile || {};
   const rosAction = truth?.ros_action || {};
   const telemetry = truth?.telemetry || {};
   const motionPermitted = truth?.motion_permitted === true;
+  const launchedProfile = runtimeProfile.launched_profile || "Sin proceso";
+  const gatewayProfile = runtimeProfile.gateway_deployment_profile || "gateway pendiente";
+  realRuntimeProfileStatus.textContent = `${formatToken(launchedProfile)} · ${formatToken(gatewayProfile)}`;
+  realRuntimeProfileStatus.dataset.tone = runtimeProfile.matches_configured_phase ? "ok" : "warn";
   realPhaseStatus.textContent = configured.label
-    ? `${configured.label} · ${configured.configured ? "configurada" : "sin configurar"}`
-    : "Sin fase configurada";
-  realPhaseStatus.dataset.tone = configured.configured ? "warn" : "idle";
+    ? `${configured.label} · ${configured.configured && runtimeProfile.matches_configured_phase ? "verificada" : "sin verificar"}`
+    : "Sin fase verificada";
+  realPhaseStatus.dataset.tone = configured.configured && runtimeProfile.matches_configured_phase ? "ok" : "warn";
   realMotionPermission.textContent = motionPermitted ? "PERMITIDO POR GATES" : "BLOQUEADO: sin confirmacion ROS";
   realMotionPermission.dataset.tone = motionPermitted ? "ok" : "danger";
   realTelemetryStatus.textContent = telemetry.status === "not_exposed"
@@ -2324,6 +2442,91 @@ function renderRealOperationalTruth(truth) {
       : "No hay un permiso de movimiento confirmado por ROS.";
     realBlockingGates.appendChild(entry);
   }
+}
+
+function syncRealControlsFromState(state) {
+  const configuredInterface = String(
+    state?.interface
+    || state?.runtime_config?.go2_interface
+    || "",
+  ).trim();
+  if (go2Interface && !go2InterfaceTouched && configuredInterface) {
+    go2Interface.value = configuredInterface;
+    go2Interface.setAttribute("aria-invalid", "false");
+  }
+
+  const observedProfile = String(
+    state?.real_operational_truth?.runtime_profile?.gateway_deployment_profile
+    || state?.launched_profile
+    || "",
+  );
+  if (
+    realModeSelect
+    && !realModeSelectTouched
+    && observedProfile.startsWith("HARDWARE")
+    && Array.from(realModeSelect.options).some((option) => option.value === observedProfile)
+  ) {
+    setSelectValue(realModeSelect, observedProfile);
+  }
+}
+
+function renderRealStartStatus(state) {
+  if (!realStartStatus) {
+    return;
+  }
+  const mode = String(state?.mode || "IDLE");
+  const operation = String(state?.operation || "idle");
+  const status = String(state?.status || "ready");
+  const gatewayAvailable = state?.gateway?.available === true;
+  const runtimeProfile = state?.real_operational_truth?.runtime_profile || {};
+  const launchedProfile = String(runtimeProfile.launched_profile || state?.launched_profile || "IDLE");
+  const gatewayProfile = String(runtimeProfile.gateway_deployment_profile || "");
+  const interfaceName = String(state?.interface || state?.runtime_config?.go2_interface || "").trim();
+
+  if (mode.startsWith("HARDWARE") && operation === "starting") {
+    setStatusState(
+      realStartStatus,
+      `Arrancando ${formatToken(launchedProfile)}${interfaceName ? ` por ${interfaceName}` : ""}...`,
+      "loading",
+    );
+    return;
+  }
+  if (mode.startsWith("HARDWARE") && (status === "error" || status === "blocked" || operation === "error")) {
+    setStatusState(
+      realStartStatus,
+      `El runtime Go2 no esta listo: ${state?.last_error || "revisa el ultimo evento de arranque."}`,
+      "error",
+    );
+    return;
+  }
+  if (mode.startsWith("HARDWARE") && operation === "running") {
+    if (gatewayAvailable && gatewayProfile === launchedProfile) {
+      const readOnly = launchedProfile === "HARDWARE_SAFE_LAB";
+      setStatusState(
+        realStartStatus,
+        `${formatToken(launchedProfile)} listo${interfaceName ? ` por ${interfaceName}` : ""}. ${readOnly ? "Solo lectura; movimiento bloqueado." : "Perfil vivo pendiente de todos los gates ROS."}`,
+        "success",
+      );
+    } else {
+      setStatusState(
+        realStartStatus,
+        `Proceso Go2 activo, pero el gateway aun no confirma ${formatToken(launchedProfile)}.`,
+        "attention",
+      );
+    }
+    return;
+  }
+  if (mode === "IDLE" && state?.last_error) {
+    setStatusState(realStartStatus, `Ultimo arranque: ${state.last_error}`, "error");
+    return;
+  }
+  setStatusState(
+    realStartStatus,
+    interfaceName
+      ? `Interfaz ${interfaceName} preparada. Falta iniciar y confirmar solo lectura.`
+      : "Indica la interfaz Ethernet y confirma el arranque de solo lectura.",
+    interfaceName ? "attention" : "",
+  );
 }
 
 function selectRecorderMimeType() {
@@ -2440,27 +2643,48 @@ function parsePpmSnapshot(buffer) {
   };
 }
 
-function clearSimulationSnapshotPreview() {
-  if (simulationSnapshotObjectUrl) {
-    URL.revokeObjectURL(simulationSnapshotObjectUrl);
-    simulationSnapshotObjectUrl = "";
+function simulationSnapshotView(camera) {
+  if (camera === "external") {
+    return {
+      container: simulationSnapshotExternal,
+      image: simulationSnapshotExternalImage,
+      status: simulationSnapshotExternalStatus,
+      link: simulationSnapshotExternalLink,
+    };
   }
-  simulationSnapshotImage.removeAttribute("src");
-  simulationSnapshotImage.hidden = true;
+  return {
+    container: simulationSnapshotFront,
+    image: simulationSnapshotImage,
+    status: simulationSnapshotStatus,
+    link: simulationSnapshotLink,
+  };
 }
 
-function hideSimulationSnapshot() {
-  clearSimulationSnapshotPreview();
-  simulationSnapshotEvidence.hidden = true;
+function clearSimulationSnapshotPreview(camera) {
+  const view = simulationSnapshotView(camera);
+  if (simulationSnapshotObjectUrls[camera]) {
+    URL.revokeObjectURL(simulationSnapshotObjectUrls[camera]);
+    simulationSnapshotObjectUrls[camera] = "";
+  }
+  view.image.removeAttribute("src");
+  view.image.hidden = true;
 }
 
-function showSimulationSnapshotLinkOnly() {
-  clearSimulationSnapshotPreview();
-  simulationSnapshotStatus.textContent = "Fotografia disponible para descargar.";
-  simulationSnapshotEvidence.hidden = false;
+function hideSimulationSnapshot(camera) {
+  const view = simulationSnapshotView(camera);
+  clearSimulationSnapshotPreview(camera);
+  view.container.hidden = true;
 }
 
-async function renderSimulationSnapshot(buffer, generation) {
+function showSimulationSnapshotLinkOnly(camera) {
+  const view = simulationSnapshotView(camera);
+  clearSimulationSnapshotPreview(camera);
+  view.status.textContent = "Fotografia disponible para descargar.";
+  view.container.hidden = false;
+}
+
+async function renderSimulationSnapshot(buffer, generation, camera) {
+  const view = simulationSnapshotView(camera);
   const snapshot = parsePpmSnapshot(buffer);
   const canvas = document.createElement("canvas");
   canvas.width = snapshot.width;
@@ -2490,26 +2714,26 @@ async function renderSimulationSnapshot(buffer, generation) {
   if (generation !== simulationSnapshotRequestGeneration) {
     return;
   }
-  clearSimulationSnapshotPreview();
-  simulationSnapshotObjectUrl = URL.createObjectURL(preview);
-  simulationSnapshotImage.src = simulationSnapshotObjectUrl;
-  simulationSnapshotImage.hidden = false;
-  simulationSnapshotStatus.textContent = "Vista previa disponible.";
-  simulationSnapshotEvidence.hidden = false;
+  clearSimulationSnapshotPreview(camera);
+  simulationSnapshotObjectUrls[camera] = URL.createObjectURL(preview);
+  view.image.src = simulationSnapshotObjectUrls[camera];
+  view.image.hidden = false;
+  view.status.textContent = "Vista previa disponible.";
+  view.container.hidden = false;
 }
 
-async function refreshSimulationSnapshot() {
-  const generation = ++simulationSnapshotRequestGeneration;
+async function refreshSimulationSnapshotView(camera, generation) {
+  const view = simulationSnapshotView(camera);
   try {
-    const response = await fetch(simulationSnapshotUrl, {
+    const response = await fetch(`${simulationSnapshotUrl}?camera=${camera}`, {
       cache: "no-store",
       headers: { Accept: "image/x-portable-pixmap" },
     });
     if (response.status === 404) {
       if (generation === simulationSnapshotRequestGeneration) {
-        hideSimulationSnapshot();
+        hideSimulationSnapshot(camera);
       }
-      return;
+      return false;
     }
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
@@ -2524,19 +2748,34 @@ async function refreshSimulationSnapshot() {
       || buffer.byteLength > 16 * 1024 * 1024
       || generation !== simulationSnapshotRequestGeneration
     ) {
-      return;
+      return false;
     }
     try {
-      await renderSimulationSnapshot(buffer, generation);
+      await renderSimulationSnapshot(buffer, generation, camera);
+      return true;
     } catch {
       if (generation === simulationSnapshotRequestGeneration) {
-        showSimulationSnapshotLinkOnly();
+        showSimulationSnapshotLinkOnly(camera);
       }
+      return true;
     }
   } catch {
-    if (generation === simulationSnapshotRequestGeneration && !simulationSnapshotObjectUrl) {
-      hideSimulationSnapshot();
+    if (generation === simulationSnapshotRequestGeneration && !simulationSnapshotObjectUrls[camera]) {
+      hideSimulationSnapshot(camera);
     }
+    view.container.hidden = true;
+    return false;
+  }
+}
+
+async function refreshSimulationSnapshot() {
+  const generation = ++simulationSnapshotRequestGeneration;
+  const available = await Promise.all([
+    refreshSimulationSnapshotView("front", generation),
+    refreshSimulationSnapshotView("external", generation),
+  ]);
+  if (generation === simulationSnapshotRequestGeneration) {
+    simulationSnapshotEvidence.hidden = !available.some(Boolean);
   }
 }
 
@@ -3660,6 +3899,8 @@ function renderState(state) {
     state.gateway?.body?.perception_health,
     state.gateway?.body || {},
   );
+  syncRealControlsFromState(state);
+  renderRealStartStatus(state);
   renderRuntimeAction(state.runtime_action?.state || {}, {
     available: state.runtime_action?.available === true,
   });
@@ -3809,6 +4050,9 @@ function renderRuntimeConfig(config) {
   setSelectValue(configDefaultScenario, config.default_scenario || "lab_discovery");
   setSelectValue(configDefaultBackend, config.default_backend || "whisper");
   configGo2Interface.value = config.go2_interface || "";
+  if (go2Interface && !go2InterfaceTouched && !go2Interface.value.trim()) {
+    go2Interface.value = config.go2_interface || "";
+  }
   runtimeConfigOutput.textContent = formatJson(config);
 }
 
@@ -3919,8 +4163,8 @@ async function startRealSafe() {
       }),
     });
     renderCommandResult(result);
+    setStatusState(realStartStatus, "Solicitud aceptada. Verificando proceso, gateway y perfil...", "loading");
     await refreshState();
-    setStatusState(realStartStatus, "Arranque Go2 seguro solicitado. Esperando telemetria y gates.", "success");
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
     setStatusState(realStartStatus, `No se pudo iniciar el modo seguro: ${error.message}`, "error");
@@ -4026,7 +4270,7 @@ async function configureRealMode() {
   if (armRealModeButton.disabled) {
     return;
   }
-  setClientBusy(true, "Configurando fase real...");
+  setClientBusy(true, "Verificando el perfil real activo...");
   try {
     const result = await api("/api/control/real-mode", {
       method: "POST",
@@ -4468,7 +4712,7 @@ function renderHardwareConfirmation(confirmation, commandText) {
   hideActionGraphConfirm();
   executionStatus.textContent = "La orden no se ha enviado al hardware. Requiere confirmacion manual adicional.";
   commandResult.textContent = `${message}\nOrden retenida: ${commandText}`;
-  setRobotResponse("La orden de hardware esta retenida. Revisa el paso indicado y confirma manualmente.", { speak: false });
+  setRobotResponse("La orden de hardware esta retenida. Revisa el paso indicado y confirma manualmente.");
   return true;
 }
 
@@ -4660,7 +4904,7 @@ function updateHriPreview(payload, dialogue = null) {
   renderHriAlternatives(dialogue);
   renderHriBlockReason(dialogue);
   if (dialogue?.spoken_response) {
-    setRobotResponse(dialogue.spoken_response, { speak: false });
+    setRobotResponse(dialogue.spoken_response, { speak: true });
   }
   if (dialogue?.blocked) {
     resetCandidate({
@@ -4726,6 +4970,7 @@ function stopRobotSpeech() {
     currentAudio.currentTime = 0;
     currentAudio = null;
   }
+  lastPiperSpeechText = "";
   if ("speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
@@ -4745,6 +4990,9 @@ async function speakRobotResponse(text, force = false) {
   if (!clean || (!assistantSpeechCheck.checked && !force) || !voicePlaybackAllowed()) {
     return;
   }
+  if (!force && clean === lastPiperSpeechText) {
+    return;
+  }
   stopRobotSpeech();
   if (!voicePlaybackAllowed()) {
     return;
@@ -4753,6 +5001,7 @@ async function speakRobotResponse(text, force = false) {
   const controller = new AbortController();
   ttsAbortController = controller;
   if (isGatewayAvailable()) {
+    lastPiperSpeechText = clean;
     try {
       const payload = await gatewayJson("/api/tts/speak", {
         method: "POST",
@@ -4774,6 +5023,9 @@ async function speakRobotResponse(text, force = false) {
             return;
           }
           currentAudio = null;
+          if (lastPiperSpeechText === clean) {
+            lastPiperSpeechText = "";
+          }
           robotSpeaking = false;
           updateRecordLabel();
         }, { once: true });
@@ -4782,6 +5034,9 @@ async function speakRobotResponse(text, force = false) {
             return;
           }
           currentAudio = null;
+          if (lastPiperSpeechText === clean) {
+            lastPiperSpeechText = "";
+          }
           robotSpeaking = false;
           updateRecordLabel();
         }, { once: true });
@@ -4798,12 +5053,18 @@ async function speakRobotResponse(text, force = false) {
       if (error?.name === "AbortError") {
         return;
       }
+      if (lastPiperSpeechText === clean) {
+        lastPiperSpeechText = "";
+      }
       robotSpeaking = false;
       updateRecordLabel();
     } finally {
       if (ttsAbortController === controller) {
         ttsAbortController = null;
       }
+    }
+    if (lastPiperSpeechText === clean) {
+      lastPiperSpeechText = "";
     }
   }
   if (ttsAbortController === controller) {
@@ -4992,7 +5253,6 @@ async function executeCandidate() {
     executionStatus.textContent = "No envio una orden normal mientras hay una accion ROS en curso.";
     setRobotResponse(
       "Estoy ejecutando una accion. Puedes pedirme estado, parar o interrumpir; para otra tarea espera a que termine.",
-      { speak: false },
     );
     renderUiLocks(currentState);
     return;
@@ -5085,9 +5345,17 @@ async function executeImmediateText(text, label) {
       outcome: payload.outcome,
     });
     executionStatus.textContent = payload.outcome?.executed ? "Orden prioritaria enviada." : payload.outcome?.message || "Orden prioritaria procesada.";
+    const immediateResponse = payload.dialogue_state?.spoken_response
+      || payload.spoken_response
+      || payload.outcome?.message
+      || (payload.outcome?.executed
+        ? "He atendido la orden prioritaria y ya puedes seguir hablando conmigo."
+        : "No he podido completar la orden. Dime que quieres hacer ahora.");
+    setRobotResponse(immediateResponse);
   } catch (error) {
     commandResult.textContent = `ERROR: ${error.message}`;
     executionStatus.textContent = `Error prioridad: ${error.message}`;
+    setRobotResponse("No he podido completar esa orden. El robot permanece detenido y puedes volver a intentarlo.");
   } finally {
     setHriBusy(false);
   }
@@ -5264,7 +5532,7 @@ async function startRecording(requestToken) {
     pttRequested = false;
     updateRecordLabel();
     recordingStatus.textContent = `No se pudo acceder al microfono: ${error.message}`;
-    setRobotResponse("No puedo abrir el microfono. Puedes escribir la orden manualmente.", { speak: false });
+    setRobotResponse("No puedo abrir el microfono. Puedes escribir la orden manualmente.");
   }
 }
 
@@ -5925,7 +6193,15 @@ saveRuntimeConfigButton.addEventListener("click", saveRuntimeConfig);
 scenarioSelect?.addEventListener("change", () => {
   scenarioSelectTouched = true;
 });
-realModeSelect?.addEventListener("change", () => renderUiLocks(currentState));
+go2Interface?.addEventListener("input", () => {
+  go2InterfaceTouched = true;
+  renderUiLocks(currentState);
+});
+realReadonlyCheck?.addEventListener("change", () => renderUiLocks(currentState));
+realModeSelect?.addEventListener("change", () => {
+  realModeSelectTouched = true;
+  renderUiLocks(currentState);
+});
 armRealModeButton.addEventListener("click", configureRealMode);
 acceptRealScanButton?.addEventListener("click", acceptRealScan);
 repeatRealScanButton?.addEventListener("click", repeatRealScan);

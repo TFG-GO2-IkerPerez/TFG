@@ -1,6 +1,37 @@
 {
   "schema": "tfg.simulation.object-manifest.v1",
-  "scenario": "lab_interaction",
+  "scenario": "lab_semantic",
+  "scenario_manifest": {
+    "schema": "tfg.simulation.scenario-manifest.v1",
+    "destination_keys": [
+      "inspection_station",
+      "pickup_station",
+      "charging_station",
+      "safe_zone",
+      "hazard_dump",
+      "obstacle_labyrinth",
+      "checkpoint_32",
+      "yellow_target"
+    ],
+    "marker_ids": [
+      "23",
+      "1",
+      "7",
+      "5",
+      "31",
+      "32",
+      "40"
+    ],
+    "inventory_keys": [
+      "bottle_green",
+      "ball_orange",
+      "box_blue",
+      "button_red"
+    ],
+    "obstacle_keys": [
+      "RECOVERY"
+    ]
+  },
   "runtime": "gazebo-classic-local-sdf",
   "offline": true,
   "assets": [
@@ -10,6 +41,7 @@
       "object_class": "ball",
       "sdf": "tfg_object_ball_orange.sdf",
       "visual_source": "tools/sim_world_generator.py",
+      "visual_license": "project-local-parametric",
       "mesh": false,
       "kinematic": true,
       "button_plunger_sdf": null
@@ -20,6 +52,7 @@
       "object_class": "bottle",
       "sdf": "tfg_object_bottle_green.sdf",
       "visual_source": "tools/sim_world_generator.py",
+      "visual_license": "project-local-parametric",
       "mesh": false,
       "kinematic": true,
       "button_plunger_sdf": null
@@ -30,6 +63,7 @@
       "object_class": "box",
       "sdf": "tfg_object_box_blue.sdf",
       "visual_source": "tools/sim_world_generator.py",
+      "visual_license": "project-local-parametric",
       "mesh": false,
       "kinematic": true,
       "button_plunger_sdf": null
@@ -40,6 +74,7 @@
       "object_class": "button",
       "sdf": "tfg_object_button_red.sdf",
       "visual_source": "tools/sim_world_generator.py",
+      "visual_license": "project-local-parametric",
       "mesh": false,
       "kinematic": true,
       "button_plunger_sdf": "tfg_object_button_red_plunger.sdf"

@@ -41,11 +41,13 @@ ASR_BIAS_PROMPT = (
     "muestrame, fotografia, retrata, inspecciona, acercate, busca, "
     "ponte cerca de la pelota, colocate al lado de la botella, "
     "empuja la pelota, "
-    "coge la botella, pulsa el boton, "
-    "recoge la muestra, abre la pinza, cierra la pinza, prepara el brazo, repliega el "
-    "brazo. Objetos: pelota, botella, caja, boton, cono, mochila, taza, persona, "
-    "silla, marcador. Colores: naranja, verde, azul, rojo, amarillo, blanco, negro, "
-    "gris, morado, marron."
+    "coge la botella, suelta la botella, deja la botella, pulsa el boton, "
+    "recoge la muestra, recarga energetica, vertedero peligroso, hazard dump, "
+    "laberinto, labyrinth, punto amarillo, yellow target, abre la pinza, cierra la "
+    "pinza, prepara el brazo, levanta el brazo, "
+    "repliega el brazo. Objetos: pelota, botella, caja, boton, cono, mochila, taza, "
+    "persona, silla, marcador. Colores: naranja, verde, azul, rojo, amarillo, blanco, "
+    "negro, gris, morado, marron."
 )
 
 # Muletillas que no aportan a la orden.
@@ -70,6 +72,7 @@ FILLER_WORDS: frozenset[str] = frozenset(
         "porfis",
     }
 )
+_FILLER_PHRASES: tuple[str, ...] = ("por favor",)
 
 # Correcciones de errores tipicos de Whisper en espanol para el vocabulario del
 # robot. Clave normalizada (sin tilde) -> palabra correcta. Conservador.
@@ -83,9 +86,6 @@ COMMON_MISHEARS: dict[str, str] = {
     "voton": "boton",
     "pelot": "pelota",
     "velota": "pelota",
-    "vea": "ve a",
-    "be a": "ve a",
-    "ber a": "ve a",
     "pienza": "pinza",
     "pinsa": "pinza",
     "patruya": "patrulla",
@@ -97,6 +97,18 @@ COMMON_MISHEARS: dict[str, str] = {
     "esplora": "explora",
     "esplorar": "explora",
 }
+
+
+_LEADING_GO_TO_MISHEAR = re.compile(
+    r"^(?P<vocative>robot\s+)?(?:vea|bea|ber\s+a|[vb]e?\s+a)\b"
+)
+
+
+def _correct_leading_go_to_mishear(text: str) -> str:
+    """Corrige solo el imperativo inicial que Whisper suele separar o deformar."""
+
+    return _LEADING_GO_TO_MISHEAR.sub(r"\g<vocative>ve a", text, count=1)
+
 
 # Palabras de parada/cancelacion (coincidencia exacta por token; muy seguras: si
 # aparecen, el usuario quiere que el robot deje de hacer lo que hace).
@@ -372,9 +384,25 @@ INTENT_SYNONYMS: dict[str, tuple[str, ...]] = {
     "move_backward": ("retrocede", "atras", "hacia atras", "alejate", "echate atras"),
     "turn_left": ("gira a la izquierda", "girate a la izquierda", "izquierda"),
     "turn_right": ("gira a la derecha", "girate a la derecha", "derecha"),
-    "arm_ready": ("prepara el brazo", "despliega el brazo", "brazo listo"),
+    "arm_ready": (
+        "prepara el brazo",
+        "despliega el brazo",
+        "levanta el brazo",
+        "brazo listo",
+    ),
     "arm_stow": ("repliega el brazo", "guarda el brazo", "recoge el brazo"),
-    "gripper_open": ("abre la pinza", "abre la garra", "suelta"),
+    "gripper_open": (
+        "abre la pinza",
+        "abre la garra",
+        "suelta",
+        "soltar",
+        "deja",
+        "dejar",
+        "posa",
+        "posar",
+        "deposita",
+        "depositar",
+    ),
     "gripper_close": ("cierra la pinza", "cierra la garra", "agarra con la pinza"),
 }
 
@@ -486,7 +514,12 @@ OBJECT_DIRECTED_TEMPLATES: dict[str, str] = {
 }
 OPTIONAL_OBJECT_TEMPLATES: dict[str, str] = {
     "take_snapshot": "robot, ensename {obj}",
+    "gripper_open": "robot, suelta {obj}",
 }
+
+_OBJECT_RELEASE_WORDS: frozenset[str] = frozenset(
+    {"suelta", "soltar", "deja", "dejar", "posa", "posar", "deposita", "depositar"}
+)
 
 OBJECT_APPROACH_HINTS: tuple[str, ...] = (
     "cate a",  # Whisper puede recortar la primera silaba de "acercate a".
@@ -552,14 +585,17 @@ def normalize_transcript(text: str) -> str:
     lowered = _strip_accents(str(text).lower())
     lowered = re.sub(r"[^\w\s]", " ", lowered)  # quita puntuacion
     lowered = re.sub(r"\s+", " ", lowered).strip()
+    for phrase in _FILLER_PHRASES:
+        lowered = re.sub(rf"(?<!\w){re.escape(phrase)}(?!\w)", " ", lowered)
+    lowered = re.sub(r"\s+", " ", lowered).strip()
     if not lowered:
         return ""
     tokens = lowered.split()
     tokens = [COMMON_MISHEARS.get(tok, tok) for tok in tokens]
     tokens = [tok for tok in tokens if tok not in FILLER_WORDS]
     tokens = _replace_number_words(tokens)
-    text2 = " ".join(tokens)
-    # Mishears multi-palabra (p.ej. "be a" -> "ve a") tras unir tokens.
+    text2 = _correct_leading_go_to_mishear(" ".join(tokens))
+    # Correcciones multi-palabra no direccionales tras unir tokens.
     for wrong, right in COMMON_MISHEARS.items():
         if " " in wrong:
             text2 = re.sub(rf"(?<!\w){re.escape(wrong)}(?!\w)", right, text2)
@@ -854,6 +890,30 @@ def interpret(text: str, *, rule_action: str | None = None) -> Interpretation:
                 runners_up=runners,
             )
         return Interpretation(normalized, None, round(top_score, 3), "clarify")
+
+    # El parser cerrado no acepto un destino. Una raiz de navegacion sola
+    # (incluidas las deformaciones ASR normalizadas a "ve a") no es ejecutable.
+    if top_action == "go_to_pose":
+        return Interpretation(
+            normalized,
+            None,
+            round(top_score, 3),
+            "clarify",
+            runners_up=runners,
+        )
+
+    # "Abre la pinza" es explicito; "suelta/deja" sin objeto necesita aclaracion.
+    if top_action == "gripper_open" and _OBJECT_RELEASE_WORDS.intersection(
+        normalized.split()
+    ):
+        return Interpretation(
+            normalized_text=normalized,
+            action=top_action,
+            confidence=round(top_score, 3),
+            decision="confirm",
+            description=ACTION_DESCRIPTIONS.get(top_action),
+            runners_up=runners,
+        )
 
     if top_score >= EXECUTE_THRESHOLD:
         decision = "execute"

@@ -1,0 +1,100 @@
+<?xml version="1.0"?>
+<robot name="tfg_go2_visual" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <material name="go2_black"><color rgba="0.025 0.030 0.038 1"/></material>
+  <material name="go2_white"><color rgba="0.94 0.96 0.98 1"/></material>
+  <material name="go2_gray"><color rgba="0.62 0.66 0.74 1"/></material>
+
+  <link name="base_footprint"/>
+  <link name="base_link"/>
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0.01" rpy="0 0 0"/>
+  </joint>
+
+  <link name="go2_trunk_link">
+    <visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/go2/base_0.obj"/></geometry><material name="go2_black"/></visual>
+    <visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/go2/base_1.obj"/></geometry><material name="go2_black"/></visual>
+    <visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/go2/base_2.obj"/></geometry><material name="go2_black"/></visual>
+    <visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/go2/base_3.obj"/></geometry><material name="go2_white"/></visual>
+    <visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/go2/base_4.obj"/></geometry><material name="go2_gray"/></visual>
+  </link>
+  <joint name="go2_trunk_joint" type="fixed">
+    <parent link="base_link"/><child link="go2_trunk_link"/>
+    <origin xyz="0 0 0.26" rpy="0 0 0"/>
+  </joint>
+
+  <xacro:macro name="go2_leg" params="prefix hip_x hip_y thigh_y calf_x mirror rear">
+    <link name="go2_${prefix}_hip_visual_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="${rear == 1 and '0 3.14159 0' or (mirror == 1 and '3.14159 0 0' or '0 0 0')}"/>
+        <geometry><mesh filename="package://bringup/models/tfg_go2/meshes/go2/hip_0.obj"/></geometry><material name="go2_white"/>
+      </visual>
+      <visual>
+        <origin xyz="0 0 0" rpy="${rear == 1 and '0 3.14159 0' or (mirror == 1 and '3.14159 0 0' or '0 0 0')}"/>
+        <geometry><mesh filename="package://bringup/models/tfg_go2/meshes/go2/hip_1.obj"/></geometry><material name="go2_gray"/>
+      </visual>
+    </link>
+    <joint name="go2_${prefix}_hip_visual_joint" type="fixed">
+      <parent link="base_link"/><child link="go2_${prefix}_hip_visual_link"/>
+      <origin xyz="${hip_x} ${hip_y} 0.26" rpy="0 0 ${rear == 1 and mirror == 1 and '3.14159' or '0'}"/>
+    </joint>
+
+    <link name="go2_${prefix}_thigh_visual_link">
+      <visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/go2/${mirror == 1 and 'thigh_mirror_0.obj' or 'thigh_0.obj'}"/></geometry><material name="go2_white"/></visual>
+      <visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/go2/${mirror == 1 and 'thigh_mirror_1.obj' or 'thigh_1.obj'}"/></geometry><material name="go2_gray"/></visual>
+    </link>
+    <joint name="go2_${prefix}_thigh_visual_joint" type="fixed">
+      <parent link="base_link"/><child link="go2_${prefix}_thigh_visual_link"/>
+      <origin xyz="${hip_x} ${thigh_y} 0.26" rpy="0 0.9 0"/>
+    </joint>
+
+    <link name="go2_${prefix}_calf_visual_link">
+      <visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/go2/${mirror == 1 and 'calf_mirror_0.obj' or 'calf_0.obj'}"/></geometry><material name="go2_gray"/></visual>
+      <visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/go2/${mirror == 1 and 'calf_mirror_1.obj' or 'calf_1.obj'}"/></geometry><material name="go2_black"/></visual>
+      <visual><origin xyz="0 0 -0.213" rpy="0 0 0"/><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/go2/foot.obj"/></geometry><material name="go2_black"/></visual>
+    </link>
+    <joint name="go2_${prefix}_calf_visual_joint" type="fixed">
+      <parent link="base_link"/><child link="go2_${prefix}_calf_visual_link"/>
+      <origin xyz="${calf_x} ${thigh_y} 0.12757" rpy="0 -0.9 0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:go2_leg prefix="fl" hip_x="0.1934" hip_y="0.0465" thigh_y="0.142" calf_x="0.02653" mirror="0" rear="0"/>
+  <xacro:go2_leg prefix="fr" hip_x="0.1934" hip_y="-0.0465" thigh_y="-0.142" calf_x="0.02653" mirror="1" rear="0"/>
+  <xacro:go2_leg prefix="rl" hip_x="-0.1934" hip_y="0.0465" thigh_y="0.142" calf_x="-0.36027" mirror="0" rear="1"/>
+  <xacro:go2_leg prefix="rr" hip_x="-0.1934" hip_y="-0.0465" thigh_y="-0.142" calf_x="-0.36027" mirror="1" rear="1"/>
+
+  <!-- Front sensors are mounted on the Go2 shell, not on the hidden mobile base. -->
+  <link name="base_scan"/>
+  <joint name="lidar_joint" type="fixed"><parent link="go2_trunk_link"/><child link="base_scan"/><origin xyz="0.30 0 -0.115" rpy="0 0 0"/></joint>
+  <link name="imu_link"/>
+  <joint name="imu_joint" type="fixed"><parent link="base_link"/><child link="imu_link"/><origin xyz="-0.02557 0 0.30232" rpy="0 0 0"/></joint>
+  <link name="camera_link"/>
+  <joint name="camera_joint" type="fixed"><parent link="go2_trunk_link"/><child link="camera_link"/><origin xyz="0.31 0 -0.005" rpy="0 0 0"/></joint>
+  <link name="camera_depth_frame"/>
+  <joint name="camera_depth_joint" type="fixed"><parent link="camera_link"/><child link="camera_depth_frame"/><origin xyz="0 0 0" rpy="0 0 0"/></joint>
+  <link name="camera_optical_frame"/>
+  <joint name="camera_optical_joint" type="fixed"><parent link="camera_depth_frame"/><child link="camera_optical_frame"/><origin xyz="0 0 0" rpy="-1.570796 0 -1.570796"/></joint>
+
+  <!-- Simulation-only arm. Official Z1 meshes stand in for the unavailable D1-T model. -->
+  <link name="d1_mock_mount_link"><visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/z1/z1_Link00.dae"/></geometry></visual></link>
+  <joint name="d1_mock_mount_joint" type="fixed"><parent link="go2_trunk_link"/><child link="d1_mock_mount_link"/><origin xyz="0 0 0.060" rpy="0 0 0"/></joint>
+  <link name="d1_mock_pan_link"><visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/z1/z1_Link01.dae"/></geometry></visual></link>
+  <joint name="d1_mock_shoulder_pan" type="revolute"><parent link="d1_mock_mount_link"/><child link="d1_mock_pan_link"/><origin xyz="0 0 0.0585" rpy="0 0 0"/><axis xyz="0 0 1"/><limit lower="-1.2" upper="1.2" effort="1" velocity="1.5"/></joint>
+  <link name="d1_mock_upper_arm_link"><visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/z1/z1_Link02.dae"/></geometry></visual></link>
+  <joint name="d1_mock_shoulder_lift" type="revolute"><parent link="d1_mock_pan_link"/><child link="d1_mock_upper_arm_link"/><origin xyz="0 0 0.045" rpy="0 0 0"/><axis xyz="0 1 0"/><limit lower="-0.2" upper="1.2" effort="1" velocity="1.5"/></joint>
+  <link name="d1_mock_forearm_link"><visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/z1/z1_Link03.dae"/></geometry></visual></link>
+  <joint name="d1_mock_elbow" type="revolute"><parent link="d1_mock_upper_arm_link"/><child link="d1_mock_forearm_link"/><origin xyz="-0.35 0 0" rpy="0 0 0"/><axis xyz="0 1 0"/><limit lower="-1.2" upper="0.3" effort="1" velocity="1.5"/></joint>
+  <link name="d1_mock_wrist_link">
+    <visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/z1/z1_Link04.dae"/></geometry></visual>
+    <visual><origin xyz="0.07 0 0" rpy="0 0 0"/><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/z1/z1_Link05.dae"/></geometry></visual>
+    <visual><origin xyz="0.1192 0 0" rpy="0 0 0"/><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/z1/z1_Link06.dae"/></geometry></visual>
+    <visual><origin xyz="0.1702 0 0" rpy="0 0 0"/><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/z1/z1_GripperStator.dae"/></geometry></visual>
+  </link>
+  <joint name="d1_mock_wrist" type="revolute"><parent link="d1_mock_forearm_link"/><child link="d1_mock_wrist_link"/><origin xyz="0.218 0 0.057" rpy="0 0 0"/><axis xyz="0 1 0"/><limit lower="-0.6" upper="0.6" effort="1" velocity="1.8"/></joint>
+  <link name="d1_mock_left_finger_link"><visual><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/z1/z1_GripperMover.dae"/></geometry></visual></link>
+  <joint name="d1_mock_gripper_left" type="prismatic"><parent link="d1_mock_wrist_link"/><child link="d1_mock_left_finger_link"/><origin xyz="0.2192 0.018 0" rpy="0 0 0"/><axis xyz="0 1 0"/><limit lower="0" upper="0.045" effort="1" velocity="0.1"/></joint>
+  <link name="d1_mock_right_finger_link"><visual><origin xyz="0 0 0" rpy="3.14159 0 0"/><geometry><mesh filename="package://bringup/models/tfg_go2/meshes/z1/z1_GripperMover.dae"/></geometry></visual></link>
+  <joint name="d1_mock_gripper_right" type="prismatic"><parent link="d1_mock_wrist_link"/><child link="d1_mock_right_finger_link"/><origin xyz="0.2192 -0.018 0" rpy="0 0 0"/><axis xyz="0 -1 0"/><limit lower="0" upper="0.045" effort="1" velocity="0.1"/></joint>
+</robot>

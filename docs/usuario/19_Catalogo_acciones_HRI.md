@@ -15,7 +15,7 @@ Este documento define que puede aceptar la interfaz de voz. Toda accion fuera de
 
 ## Principios
 
-- La locomocion base se ejecuta realmente en Gazebo mediante TurtleBot3 y Nav2; la velocidad pasa por la cadena fail-closed `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe` (el robot solo escucha `/cmd_vel_safe`) y se observa por `/odom`. Las celdas que mencionan `/cmd_vel` mas abajo se refieren a esa cadena filtrada.
+- La locomocion base por defecto se ejecuta realmente en Gazebo mediante Go2 visual y Nav2; el brazo Z1 es un proxy D1-T exclusivamente simulado. La velocidad pasa por la cadena fail-closed `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe` (la base solo escucha `/cmd_vel_safe`) y se observa por `/odom`. Las celdas que mencionan `/cmd_vel` mas abajo se refieren a esa cadena filtrada. TurtleBot3 solo se usa con el fallback explicito `turtlebot_legacy`.
 - Un filtro keepout de costmap replica el geofence del SafetySupervisor dentro de Nav2: un objetivo directo fuera del area segura lo rechaza Nav2 aunque se salte la capa HRI.
 - El mundo Gazebo, el mapa Nav2 y el perimetro del geofence proceden del mismo catalogo semantico versionado.
 - La percepcion, ArUco, objetivo amarillo y brazo D1 son mocks ROS explicitos y sustituibles.

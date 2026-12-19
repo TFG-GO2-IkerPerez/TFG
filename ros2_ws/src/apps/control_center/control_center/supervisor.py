@@ -55,8 +55,9 @@ PROCESS_TERM_TIMEOUT_S = 2.0
 PROCESS_KILL_TIMEOUT_S = 1.0
 SIMULATION_RESIDUAL_PATTERN = (
     "gzserver.*tfg_semantic_lab|gzclient|rviz2.*voice_nav2_sim_demo|"
-    "ros2 launch nav2_bringup|robot_state_publisher.*turtlebot3|"
-    "turtlebot_hri_adapter|controller_server|planner_server|bt_navigator|"
+    "ros2 launch nav2_bringup|go2_visual|turtlebot_legacy|"
+    "robot_state_publisher.*turtlebot3|turtlebot_hri_adapter|"
+    "controller_server|planner_server|bt_navigator|"
     "waypoint_follower|velocity_smoother"
 )
 STARTUP_LOG_MILESTONES: tuple[tuple[str, str, str, str], ...] = (
@@ -103,6 +104,24 @@ STARTUP_LOG_MILESTONES: tuple[tuple[str, str, str, str], ...] = (
         "Demo lista.",
     ),
 )
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+
+def start_failure_detail(log_file: Path, return_code: int) -> str:
+    fallback = f"Arranque fallo con codigo {return_code}"
+    try:
+        lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return fallback
+
+    for raw_line in reversed(lines[-100:]):
+        line = ANSI_ESCAPE_RE.sub("", raw_line).strip()
+        if line.startswith("[FAIL]"):
+            detail = line.removeprefix("[FAIL]").strip()
+            if detail:
+                return detail
+    return fallback
+
 
 ROSBAG_PRESETS = {
     "simulation_core": [
@@ -588,6 +607,7 @@ class ControlCenterSupervisor:
             "started_at": None,
             "updated_at": utc_now(),
             "gateway_url": "http://127.0.0.1:8000/demo",
+            "launched_profile": "IDLE",
             "real_mode_armed": False,
             "real_mode_configured": False,
             "real_mode_policy": REAL_MODE_POLICIES["HARDWARE_SAFE_LAB"],
@@ -942,6 +962,7 @@ class ControlCenterSupervisor:
                 visualizers=visualizers,
                 last_error=None,
                 started_at=utc_now(),
+                launched_profile="SIMULATION",
                 real_mode_armed=False,
                 real_mode_configured=False,
                 real_mode_policy=None,
@@ -1001,6 +1022,7 @@ class ControlCenterSupervisor:
                 visualizers=visualizers,
                 last_error=None,
                 started_at=utc_now(),
+                launched_profile="HARDWARE_SAFE_LAB",
                 real_mode_armed=False,
                 real_mode_configured=True,
                 real_mode_policy=REAL_MODE_POLICIES["HARDWARE_SAFE_LAB"],
@@ -1035,12 +1057,35 @@ class ControlCenterSupervisor:
                 raise RuntimeError(
                     "No se puede armar robot real mientras la simulacion esta activa."
                 )
-            if current_mode == "IDLE" and mode != "HARDWARE_SAFE_LAB":
-                raise RuntimeError(
-                    "Primero inicia HARDWARE_SAFE_LAB para verificar conexion, camaras y parada."
-                )
             if not current_mode.startswith("HARDWARE") and current_mode != "IDLE":
                 raise RuntimeError(f"Modo actual incompatible: {current_mode}")
+            launched_profile = str(state.get("launched_profile") or "IDLE")
+            if launched_profile != mode:
+                raise RuntimeError(
+                    "La seleccion de fase no cambia el proceso activo. "
+                    f"El Centro lanzo {launched_profile}; para verificar {mode} debe "
+                    "existir un launcher presencial que arranque exactamente ese perfil."
+                )
+            runtime_contract = self._fetch_gateway_json("/api/runtime-contract")
+            runtime_contract_data = runtime_contract.get("data")
+            runtime_contract_data = (
+                runtime_contract_data if isinstance(runtime_contract_data, dict) else {}
+            )
+            observed_profile = str(
+                runtime_contract_data.get("deployment_profile") or ""
+            ).upper()
+            observed_target = str(
+                runtime_contract_data.get("target_mode") or ""
+            ).upper()
+            if (
+                runtime_contract.get("available") is not True
+                or observed_target != "HARDWARE"
+                or observed_profile != mode
+            ):
+                raise RuntimeError(
+                    "No se puede verificar la fase: el gateway vivo no declara "
+                    f"{mode} (perfil observado: {observed_profile or 'no disponible'})."
+                )
             if policy["requires_presence"] and not confirm_physical_presence:
                 raise RuntimeError(
                     "Este modo requiere confirmacion presencial tecnica."
@@ -1063,6 +1108,60 @@ class ControlCenterSupervisor:
                         "Movimiento real bloqueado: falta una aprobacion privada, "
                         "vigente y valida del command-set para esta fase."
                     )
+                runtime_action = self.gateway_runtime_action_state()
+                if runtime_action.get("available") is not True:
+                    raise RuntimeError(
+                        "Movimiento real bloqueado: el gateway no expone estado vivo "
+                        "de la accion ROS."
+                    )
+                bridge = self._fetch_gateway_json("/api/runtime/go2-bridge")
+                bridge_payload = bridge.get("data")
+                bridge_payload = (
+                    bridge_payload if isinstance(bridge_payload, dict) else {}
+                )
+                bridge_state = bridge_payload.get("state")
+                bridge_state = bridge_state if isinstance(bridge_state, dict) else {}
+                if not (
+                    bridge.get("available") is True
+                    and bridge_payload.get("available") is True
+                    and bridge_payload.get("fresh") is True
+                    and bridge_state.get("backend") == "sdk2"
+                    and bridge_state.get("armed") is True
+                ):
+                    raise RuntimeError(
+                        "Movimiento real bloqueado: falta un bridge SDK2 armado, "
+                        "vivo y fresco."
+                    )
+                motion_safety = self._fetch_gateway_json("/api/runtime/motion-safety")
+                motion_payload = motion_safety.get("data")
+                motion_payload = (
+                    motion_payload if isinstance(motion_payload, dict) else {}
+                )
+                live_state = motion_payload.get("state")
+                live_state = live_state if isinstance(live_state, dict) else {}
+                permission_key = (
+                    "navigation_allowed"
+                    if policy["movement"] in {"mapped", "full"}
+                    else "movement_allowed"
+                )
+                if not (
+                    motion_safety.get("available") is True
+                    and motion_payload.get("available") is True
+                    and motion_payload.get("fresh") is True
+                    and live_state.get("target_mode") == mode
+                    and live_state.get(permission_key) is True
+                ):
+                    reasons = live_state.get(
+                        "navigation_blocking_reasons"
+                        if permission_key == "navigation_allowed"
+                        else "blocking_reasons"
+                    )
+                    detail = (
+                        ", ".join(map(str, reasons or [])) or "sin telemetria valida"
+                    )
+                    raise RuntimeError(
+                        "Movimiento real bloqueado por los gates vivos: " + detail
+                    )
             new_state = self._set_state(
                 mode=mode,
                 operation=(
@@ -1070,7 +1169,7 @@ class ControlCenterSupervisor:
                     if current_mode == "IDLE"
                     else state.get("operation", "running")
                 ),
-                status="ready" if mode == "HARDWARE_SAFE_LAB" else "configured",
+                status="ready",
                 real_mode_armed=False,
                 real_mode_configured=True,
                 real_mode_policy=policy,
@@ -1078,10 +1177,12 @@ class ControlCenterSupervisor:
             )
             self.emit(
                 "warn" if policy["movement"] != "blocked" else "info",
-                f"Modo real configurado: {policy['label']}.",
+                f"Perfil real vivo verificado: {policy['label']}.",
                 {
                     "mode": mode,
                     "movement": policy["movement"],
+                    "launched_profile": launched_profile,
+                    "gateway_profile": observed_profile,
                     "configured": True,
                     "armed": False,
                 },
@@ -1203,15 +1304,15 @@ class ControlCenterSupervisor:
                     {"run_id": run_id, "mode": mode, "log": str(log_file)},
                 )
                 return
-            error = launch_error or f"Arranque fallo con codigo {return_code}"
+            error = launch_error or start_failure_detail(log_file, return_code)
             self._set_state(operation="error", status="error", last_error=error)
             self.emit(
                 "error",
-                "El arranque fallo.",
+                f"El arranque fallo. {error}",
                 {
                     "run_id": run_id,
                     "return_code": return_code,
-                    "error": launch_error,
+                    "error": error,
                     "log": str(log_file),
                 },
             )
@@ -2693,6 +2794,23 @@ class ControlCenterSupervisor:
         policy = state.get("real_mode_policy")
         if not isinstance(policy, dict):
             policy = REAL_MODE_POLICIES["HARDWARE_SAFE_LAB"]
+        launched_profile = str(state.get("launched_profile") or "IDLE")
+        runtime_contract = state.get("gateway_runtime_contract")
+        runtime_contract = (
+            runtime_contract if isinstance(runtime_contract, dict) else {}
+        )
+        runtime_contract_payload = runtime_contract.get("data")
+        runtime_contract_payload = (
+            runtime_contract_payload
+            if isinstance(runtime_contract_payload, dict)
+            else {}
+        )
+        observed_profile = str(
+            runtime_contract_payload.get("deployment_profile") or ""
+        ).upper()
+        observed_target_mode = str(
+            runtime_contract_payload.get("target_mode") or ""
+        ).upper()
         runtime_action = state.get("runtime_action")
         runtime_action = runtime_action if isinstance(runtime_action, dict) else {}
         action_state = runtime_action.get("state")
@@ -2745,6 +2863,39 @@ class ControlCenterSupervisor:
                 {
                     "gate": "configuracion_fase",
                     "reason": "La fase de movimiento no esta configurada.",
+                }
+            )
+        if is_hardware and launched_profile != mode:
+            blocking_gates.append(
+                {
+                    "gate": "perfil_lanzado",
+                    "reason": (
+                        f"La fase mostrada ({mode}) no coincide con el proceso "
+                        f"lanzado ({launched_profile})."
+                    ),
+                }
+            )
+        if is_hardware and (
+            runtime_contract.get("available") is not True
+            or observed_target_mode != "HARDWARE"
+            or not observed_profile
+        ):
+            blocking_gates.append(
+                {
+                    "gate": "contrato_runtime_gateway",
+                    "reason": (
+                        "El gateway no expone un contrato vivo del perfil hardware."
+                    ),
+                }
+            )
+        elif is_hardware and observed_profile != launched_profile:
+            blocking_gates.append(
+                {
+                    "gate": "perfil_gateway",
+                    "reason": (
+                        f"El gateway declara {observed_profile}, pero el Centro "
+                        f"registro {launched_profile} como perfil lanzado."
+                    ),
                 }
             )
         if not bool(runtime_action.get("available")):
@@ -2834,6 +2985,18 @@ class ControlCenterSupervisor:
                 "label": str(policy.get("label") or mode),
                 "movement_profile": movement_profile,
                 "configured": configured,
+            },
+            "runtime_profile": {
+                "launched_profile": launched_profile,
+                "gateway_available": runtime_contract.get("available") is True,
+                "gateway_deployment_profile": observed_profile or None,
+                "gateway_target_mode": observed_target_mode or None,
+                "matches_configured_phase": bool(
+                    is_hardware
+                    and launched_profile == mode
+                    and observed_profile == mode
+                    and observed_target_mode == "HARDWARE"
+                ),
             },
             "ros_action": {
                 "available": bool(runtime_action.get("available")),
@@ -3250,6 +3413,9 @@ class ControlCenterSupervisor:
         data["runtime_config"] = self._read_runtime_config()
         data["display"] = self.display_status()
         data["gateway"] = self.gateway_health()
+        data["gateway_runtime_contract"] = self._fetch_gateway_json(
+            "/api/runtime-contract"
+        )
         data["semantic_interpreter"] = self.semantic_interpreter_status()
         data["runtime_action"] = self.gateway_runtime_action_state()
         data["motion_safety"] = self._fetch_gateway_json("/api/runtime/motion-safety")
@@ -4205,8 +4371,19 @@ class ControlCenterSupervisor:
         command_set = command_set if isinstance(command_set, dict) else {}
         approval = command_set.get("approval")
         approval = approval if isinstance(approval, dict) else {}
+        operational_truth = state.get("real_operational_truth")
+        operational_truth = (
+            operational_truth if isinstance(operational_truth, dict) else {}
+        )
+        runtime_profile = operational_truth.get("runtime_profile")
+        runtime_profile = runtime_profile if isinstance(runtime_profile, dict) else {}
+        runtime_profile_consistent = bool(
+            runtime_profile.get("matches_configured_phase")
+        )
         real_motion_gates_ready = bool(
-            release_gate.get("eligible") is True and approval.get("valid") is True
+            release_gate.get("eligible") is True
+            and approval.get("valid") is True
+            and runtime_profile_consistent
         )
         active_runtime = mode != "IDLE"
         if transitioning:
@@ -4242,6 +4419,9 @@ class ControlCenterSupervisor:
             "can_arm_real_motion": real_motion_gates_ready and not transitioning,
             "release_gate_eligible": release_gate.get("eligible") is True,
             "command_set_approval_valid": approval.get("valid") is True,
+            "real_runtime_profile": runtime_profile.get("launched_profile"),
+            "real_gateway_profile": runtime_profile.get("gateway_deployment_profile"),
+            "real_runtime_profile_consistent": runtime_profile_consistent,
             "action_phase": action_phase,
             "action_can_accept_normal_command": action_can_accept,
             "message": message,

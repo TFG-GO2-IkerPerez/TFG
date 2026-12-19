@@ -9,6 +9,7 @@ from mock_hw.turtlebot_sim_adapter import (
     GUIDED_ROUTE_PUBLIC,
     action_acceptance_message,
 )
+from task_manager.phrasebook import LONG_RUNNING_CONFIRMATIONS
 
 
 PUBLIC_JARGON = {
@@ -20,6 +21,19 @@ PUBLIC_JARGON = {
     "contrato",
     "base real",
 }
+
+PUBLIC_TECHNICAL_FRAGMENTS = (
+    "control de seguridad",
+    "backend",
+    "mock",
+    "nav2",
+    "odometria",
+    "pose",
+    "safetysupervisor",
+    "simulado",
+    "topic",
+    "360",
+)
 
 
 def test_completion_messages_are_rich_and_distinct() -> None:
@@ -77,3 +91,31 @@ def test_guided_route_public_names_do_not_expose_internal_ids() -> None:
         joined = " ".join(data.values())
         assert route_id not in joined
         assert "recorrido guiado" in joined
+
+
+def test_all_runtime_speech_stays_user_facing() -> None:
+    samples = [text for text, _suggestions in ACTION_COMPLETION.values()]
+    samples.extend(LONG_RUNNING_CONFIRMATIONS)
+    samples.extend(
+        text for route in GUIDED_ROUTE_PUBLIC.values() for text in route.values()
+    )
+    samples.extend(
+        action_acceptance_message(action, parameters)
+        for action, parameters in {
+            "explore_environment": {},
+            "take_snapshot": {},
+            "report_status": {},
+            "stop": {},
+            "emergency_abort_to_safe_zone": {},
+            "unknown_action": {},
+        }.items()
+    )
+
+    for text in samples:
+        lowered = text.lower()
+        assert not any(term in lowered for term in PUBLIC_TECHNICAL_FRAGMENTS), text
+
+    assert (
+        action_acceptance_message("explore_environment", {})
+        == "Exploracion real iniciada con inventario orbital."
+    )

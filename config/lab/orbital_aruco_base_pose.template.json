@@ -1,0 +1,25 @@
+{
+  "schema": "tfg.perception.orbital_aruco_panel.v1",
+  "enabled": false,
+  "map_frame": "map",
+  "camera_frame": "orbital_color_optical_frame",
+  "base_frame": "go2_orbital_base",
+  "markers": [
+    {
+      "id": 41,
+      "marker_size_m": "UNSET",
+      "marker_T_base": {
+        "translation_m": ["UNSET", "UNSET", "UNSET"],
+        "rotation_xyzw": ["UNSET", "UNSET", "UNSET", "UNSET"]
+      }
+    },
+    {
+      "id": 42,
+      "marker_size_m": "UNSET",
+      "marker_T_base": {
+        "translation_m": ["UNSET", "UNSET", "UNSET"],
+        "rotation_xyzw": ["UNSET", "UNSET", "UNSET", "UNSET"]
+      }
+    }
+  ]
+}

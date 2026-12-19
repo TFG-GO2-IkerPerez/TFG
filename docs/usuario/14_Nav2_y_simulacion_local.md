@@ -87,11 +87,17 @@ Para una sola maquina, el launcher fuerza `ROS_LOCALHOST_ONLY=1` por defecto.
 
 ```bash
 cd ~/TFG/TFG
-./scripts/smoke_nav2_sim.sh
+./scripts/smoke_nav2_sim.sh --robot-profile go2_visual
 ```
 
-Eso levanta el ejemplo oficial de `nav2_bringup` con TurtleBot3 en modo `headless`, sin abrir RViz.
-El launcher guarda su salida en `var/nav2_logs/`.
+Eso levanta el perfil Go2 visual con Nav2 en modo `headless`, sin abrir RViz. El
+brazo Z1 se carga solo como proxy D1-T visual y simulado. Para probar el
+fallback explicito TurtleBot3 usa `--robot-profile turtlebot_legacy`.
+El launcher guarda su salida en `var/nav2_logs/`. Ademas del estado de Nav2,
+el smoke comprueba desplazamiento fisico real por la cadena
+`/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe` y lee la pose resultante
+mediante el servicio Gazebo `GetEntityState`; siempre publica velocidad cero al
+terminar.
 Para que el smoke sea reproducible en una maquina aislada, el launcher usa
 modelos locales de Gazebo clasico y evita depender de la base remota de modelos.
 En la variante sin `--slam`, el launcher publica automaticamente una pose inicial
@@ -142,10 +148,23 @@ Para la demostracion funcional del TFG no se usa un visor vacio ni un panel web 
 ```bash
 cd ~/TFG/TFG
 TFG_SUDO_PASSWORD='<password sudo>' ./scripts/configure_ros_sim_network.sh --auto
-./scripts/run_voice_nav2_demo.sh --backend whisper
+./scripts/run_voice_nav2_demo.sh --backend whisper --robot-profile go2_visual --scenario lab_semantic
 ```
 
-El launcher controla el orden de arranque: Gazebo factory, TurtleBot3, escenario semantico, `robot_state_publisher` sin namespace para exponer `base_link`, pose inicial para activar AMCL, Nav2, adaptador HRI, RViz2/Gazebo GUI y gateway de voz. Los clientes graficos se abren despues de validar el backend para no ralentizar el spawn en equipos que renderizan por CPU. Carga:
+`go2_visual` es el perfil por defecto aunque se omita la opcion. Usa mallas
+oficiales Unitree Go2 vendorizadas para Gazebo/RViz. La apariencia no sustituye
+la planta validada: Nav2, odometria, laser y colisiones siguen sobre una base
+diferencial oculta, con ruedas no visibles y la cadena
+`/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe`. Las patas visibles son
+enlaces dinamicos ligeros, sin colision ni gravedad, fijados a la base; no
+impulsan el robot ni validan dinamica cuadrupeda.
+
+El launcher controla el orden de arranque: Gazebo factory, Go2 visual sobre la
+base diferencial oculta, escenario semantico, `robot_state_publisher` sin
+namespace para exponer `base_link`, pose inicial para activar AMCL, Nav2,
+adaptador HRI, RViz2/Gazebo GUI y gateway de voz. Los clientes graficos se abren
+despues de validar el backend para no ralentizar el spawn en equipos que
+renderizan por CPU. Carga:
 
 - mundo Gazebo base: `config/gazebo/tfg_semantic_lab.world`, con suelo e iluminacion locales sin geometria externa oculta;
 - escenario Gazebo: `config/gazebo/tfg_demo_stations.sdf`, generado por `tools/sim_world_generator.py`, con zonas semanticas, props, objetos interactuables, perimetro del geofence y un obstaculo de recovery aislado en `lab_semantic`;
@@ -153,14 +172,20 @@ El launcher controla el orden de arranque: Gazebo factory, TurtleBot3, escenario
 - metadata del mapa: `config/maps/tfg_semantic_demo_metadata.json`, con nombres largos, codigos cortos y coordenadas;
 - vista RViz2: `config/rviz/voice_nav2_sim_demo.rviz`;
 - fallback RViz software: `config/rviz/voice_nav2_sim_demo_software.rviz`, seleccionado automaticamente con `llvmpipe`;
-- movimiento real de la base en Gazebo mediante `/cmd_vel` y Nav2;
+- movimiento simulado de la base diferencial oculta en Gazebo mediante
+  `/cmd_vel` y Nav2;
 - topics visuales de interfaces futuras: `/tfg/sim_demo/scene`, `/tfg/sim_demo/arm_mock`, `/tfg/sim_demo/d1_mock/joint_states`, `/tfg/sim_demo/front_camera/image_raw` y `/tfg/sim_demo/external_camera/image_raw`.
 
 Ambos topics de camara mock se cargan visibles en RViz. En equipos sin aceleracion, el perfil software quita solo `Map` y `Costmap` raster para evitar el warning GLSL de `llvmpipe`; Gazebo y los marcadores/TF/trayectoria siguen mostrando la actuacion.
 
 RViz muestra etiquetas cortas para que la vista no se sature: `Z23`, `A1`, `BAT`, `SAFE`, `HAZ-5`, `LAB`, `P32`, `Y40` y codigos `OBS-*` para obstaculos cuando el escenario los incluye. La descripcion larga queda en `/api/environment` y en la metadata generada; no debe duplicarse toda como texto flotante porque tapa el mapa.
 
-El preflight de TurtleBot3 acepta la demo cuando ROS ve publisher en `/odom` y subscriber en `/cmd_vel_safe` (el robot solo escucha la salida filtrada del collision_monitor), y espera ademas a que el monitor publique `/cmd_vel_safe`. Esto evita falsos fallos de arranque en equipos lentos donde `ros2 topic echo --once /odom` tarda mas que el discovery DDS aunque Gazebo ya haya cargado el plugin diferencial.
+El preflight de la base diferencial acepta la demo cuando ROS ve publisher en
+`/odom` y subscriber en `/cmd_vel_safe` (la planta solo escucha la salida
+filtrada del collision monitor), y espera ademas a que el monitor publique
+`/cmd_vel_safe`. Esto evita falsos fallos de arranque en equipos lentos donde
+`ros2 topic echo --once /odom` tarda mas que el discovery DDS aunque Gazebo ya
+haya cargado el plugin diferencial.
 
 Las estaciones visuales permiten ordenar por voz destinos comprensibles:
 
@@ -178,10 +203,46 @@ robot, vuelve al origen
 ```
 
 La camara orbital externa y la camara frontal Go2 son mocks ROS declarados como
-tales; la orbital es primaria y la frontal solo auxiliar/diagnostica. El brazo D1
-es exclusivamente simulado y no se sustituira por un actuador del Go2 en este
-proyecto. El objetivo es validar ahora el contrato HRI y la integracion con
-navegacion.
+tales; la orbital es primaria y la frontal solo auxiliar/diagnostica. El brazo
+es una aproximacion visual hecha con mallas oficiales Unitree Z1 para
+representar D1-T solo en simulacion, porque no se ha confirmado un CAD o URDF
+publico D1-T. No valida cinematica ni dinamica D1-T y no se sustituira por un
+actuador del Go2 en este proyecto. El objetivo es validar el contrato HRI y la
+integracion con navegacion diferencial simulada.
+
+### Seleccion y comprobacion visual del perfil
+
+Ejecuta solo uno de estos lanzamientos cada vez:
+
+```bash
+cd ~/TFG/TFG
+
+# Perfil por defecto Go2, explicito para registrar la seleccion.
+./scripts/run_voice_nav2_demo.sh --backend whisper --robot-profile go2_visual --scenario lab_semantic
+
+# Fallback TurtleBot anterior.
+./scripts/run_voice_nav2_demo.sh --backend whisper --robot-profile turtlebot_legacy --scenario lab_semantic
+```
+
+Con `go2_visual`, comprueba en Gazebo y RViz que aparece la carroceria Go2 con
+cuatro patas y el brazo visual, que no se ven ruedas y que al navegar cambian
+`/odom` y TF sin animar una marcha cuadrupeda. Con `turtlebot_legacy`, comprueba
+que reaparece TurtleBot sin cambiar mapa, Nav2 ni la politica de colisiones.
+
+Pruebas automatizadas y smoke grafico:
+
+```bash
+./.venv/bin/python -m pytest -q \
+  tests/test_go2_visual_simulation_profile.py \
+  tests/test_gazebo_d1_visual_arm_contract.py
+./scripts/smoke_tfg_control_center_graphical.sh
+```
+
+El smoke grafico debe ejecutarse desde una sesion Ubuntu con `DISPLAY`
+utilizable. Estas pruebas validan composicion visual y contratos ROS/SDF; no
+validan dinamica cuadrupeda, cinematica D1-T ni hardware real. El launcher
+fuerza `SIMULATION` y mantiene a `0` los flags de movimiento, navegacion y brazo
+reales: seleccionar un perfil visual nunca habilita movimiento fisico.
 
 El mapa semantico generado se versiona para auditar etiquetas, objetos y limites y es el mapa oficial de la demo. `run_voice_nav2_demo.sh` carga `tfg_semantic_lab.world` y `tfg_semantic_demo.yaml` por defecto: el SDF, el mapa, el `SafetySupervisor` y el adaptador usan un unico catalogo de coordenadas/geofence. En `lab_semantic` se dejan libres los corredores centrales para que voz, objetos y recorridos guiados validen HRI y Nav2 sin paredes inertes. Los pasillos estrechos, columnas y recovery quedan en `lab_obstacles` y `lab_stress`.
 
@@ -257,12 +318,24 @@ El adaptador HRI aplica una capa defensiva antes de publicar comandos manuales:
 
 - `geofence` rectangular en coordenadas de mapa para bloquear objetivos fuera del area permitida;
 - parada logica si la odometria sale del limite virtual;
-- `velocity clamp` conservador antes de publicar `/cmd_vel`, simulando restricciones por estabilidad del Go2 con brazo D1;
+- `velocity clamp` conservador antes de publicar `/cmd_vel`; no representa ni
+  valida estabilidad cuadrupeda del Go2 con brazo;
 - preempcion de objetivos Nav2 incompatibles;
 - `emergency_abort_to_safe_zone`, que cancela colas, publica STOP y planifica a zona segura.
 - parada extrema directa con `/api/emergency-stop` y `scripts/emergency_stop_sim.sh`, que usa la accion `stop` y no inicia una ruta nueva.
 
-La velocidad de Nav2 se mantiene controlada por sus parametros oficiales y, ademas, por una capa de seguridad de canal YA IMPLEMENTADA: toda velocidad (Nav2 y movimientos manuales) pasa por `/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe`, y el robot solo se suscribe a `/cmd_vel_safe` (remapeo `cmd_vel:=cmd_vel_safe` en `config/gazebo/waffle_tfg.model`), de modo que sin el monitor no hay movimiento (fail-closed). Un filtro keepout de costmap replica ademas el geofence del SafetySupervisor dentro de Nav2: un `NavigateToPose` directo fuera del area segura es rechazado por Nav2. Se verifica con `scripts/smoke_nav2_safety_layers.sh` y `tests/test_nav2_safety_config.py`.
+La velocidad de Nav2 se mantiene controlada por sus parametros oficiales y,
+ademas, por una capa de seguridad de canal YA IMPLEMENTADA: toda velocidad
+(Nav2 y movimientos manuales) pasa por
+`/cmd_vel -> nav2_collision_monitor -> /cmd_vel_safe`, y la base diferencial
+oculta solo se suscribe a `/cmd_vel_safe`, de modo que sin el monitor no hay
+movimiento (fail-closed). El mismo contrato se conserva en
+`go2_visual/model.sdf` y en el fallback `config/gazebo/waffle_tfg.model`. Un
+filtro keepout de costmap replica ademas el geofence del SafetySupervisor dentro
+de Nav2: un `NavigateToPose` directo fuera del area segura es rechazado por
+Nav2. Se verifica con `scripts/smoke_nav2_safety_layers.sh`,
+`tests/test_nav2_safety_config.py` y
+`tests/test_go2_visual_simulation_profile.py`.
 
 Validacion no grafica del mismo contrato:
 
@@ -334,6 +407,12 @@ El script termina el gateway y los procesos del mundo activo, y fuerza el cierre
 Si aparece una ventana de Ubuntu informando de un crash anterior, revisa la **fecha** del reporte antes de asumir que el run actual ha fallado.
 
 ## Nota lab_discovery
+
+Para comprobar el inventario sin iniciar ROS ni Gazebo, ejecuta
+`./scripts/audit_perception_inventory_contract.sh --generate-lab-discovery --seed 42 --min-objects 8 --max-objects 8 --mode simulation`.
+El auditor usa la ruta de intérprete indicada en `PYTHON` o, por defecto,
+`.venv/bin/python` del proyecto. Si esa ruta no es ejecutable, usa `python3`
+del sistema. La prueba con ocho objetos reproduce el caso de regresión.
 
 El escenario `lab_discovery` representa el uso final previsto: zona abierta sin paredes internas, robot centrado en el origen, objetos cotidianos alrededor e inventario inicial inmediato. La exploracion solo se ofrece como recuperacion explicita si falta cobertura o validacion espacial. Los slots aleatorios mantienen una distancia minima respecto a la pose inicial del robot para no arrancar dentro del radio de parada del `collision_monitor`; los goals de aproximacion se mantienen como puntos de standoff, no como contacto directo con el objeto.
 

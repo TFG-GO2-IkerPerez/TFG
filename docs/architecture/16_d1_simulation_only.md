@@ -36,8 +36,19 @@ The following effects may be shown in Gazebo/RViz2 and in the Control Center:
 | `grasp_object` | closing, lifting, holding, lowering, and release phases |
 | `gripper_open` / `gripper_close` | visible mock gripper state |
 
-The current implementation uses deterministic kinematic entities. It does not
-claim force, friction, mass, contact stability, or physical grasp success.
+Gazebo loads the arm as the separate kinematic entity `tfg_go2_d1_visual`. Its
+controller reads the world pose of `tfg_go2::go2_trunk_link` and applies smooth
+forward kinematics only to collision-free visual links. The arm therefore
+follows the robot and remains visible, but it has no joint, inertial or contact
+path back into the mobile Go2 model. This model-level isolation prevents arm
+animation from changing base pose or odometry.
+
+The Go2 body shell and sensors remain fixed presentation links on the validated
+differential-drive substrate. The IMU is fixed to `base_link`; RViz retains the
+combined Go2 and arm URDF so its semantic joint display matches Gazebo. Neither
+display claims force, friction, contact stability or physical grasp success. A
+live release check rejects non-finite odometry, unexpected rest drift, or more
+than three degrees of body roll/pitch.
 
 ## Verification
 

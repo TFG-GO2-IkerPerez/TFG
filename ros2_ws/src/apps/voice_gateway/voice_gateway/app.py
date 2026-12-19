@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from intent_parser import RuleIntentParser
+from intent_parser.reference_catalog import station_pose
 from intent_parser.speech_aid import interpret as _speech_aid_interpret
 from safety_supervisor import SafetySupervisor
 from task_manager import TaskManager
@@ -80,6 +82,7 @@ from .semantic_interpreter import (
     SemanticInterpreter,
     build_semantic_context_snapshot,
     canonical_text_from_candidate,
+    normalize_contextual_asr_text,
     object_phrase_from_payload,
 )
 from .tts import TTSCancelled, TTSService
@@ -1189,7 +1192,9 @@ OPERATOR_LAUNCHERS: dict[str, object] = {
                     "command": "gzclient",
                     "mode": "SIMULATION",
                     "safety": "visual_only",
-                    "purpose": "vista 3D del mundo activo con TurtleBot3 y obstaculos fisicos",
+                    "purpose": (
+                        "vista 3D del mundo activo con Go2 visual y obstaculos fisicos"
+                    ),
                 },
                 {
                     "id": "v2_open_visualizers",
@@ -1417,6 +1422,21 @@ OPERATOR_LAUNCHERS: dict[str, object] = {
         },
     ],
 }
+
+
+def _operator_launchers_with_simulation_profile() -> dict[str, object]:
+    payload = deepcopy(OPERATOR_LAUNCHERS)
+    for group in payload["groups"]:
+        if not isinstance(group, dict):
+            continue
+        for item in group.get("items", []):
+            if isinstance(item, dict) and item.get("id") == "v2_open_gazebo":
+                item["purpose"] = (
+                    "vista 3D del mundo activo con "
+                    f"{_simulation_robot_label()} y obstaculos fisicos"
+                )
+    return payload
+
 
 LAB_DAY_BRIEF: dict[str, object] = {
     "version": "2026.05.go2-lab-day-brief-v1",
@@ -1646,6 +1666,16 @@ def _current_target_mode() -> str:
 
 def _raw_target_mode() -> str:
     return os.getenv("TFG_TARGET_MODE", "SIMULATION").strip().upper()
+
+
+def _simulation_robot_profile() -> str:
+    return os.getenv("TFG_SIM_ROBOT_PROFILE", "go2_visual").strip() or "go2_visual"
+
+
+def _simulation_robot_label() -> str:
+    if _simulation_robot_profile().lower() == "go2_visual":
+        return "Go2 visual"
+    return "Robot simulado"
 
 
 def _real_motion_enabled() -> bool:
@@ -2281,37 +2311,22 @@ def _load_go2_real_adapter_contract() -> tuple[dict[str, object], str]:
 
 
 def _load_environment_state() -> dict[str, dict[str, object]]:
+    fallback_labels = {
+        "safe_zone": "Zona Segura / Inicio",
+        "inspection_station": "Estacion 23 - Inspeccion critica",
+        "charging_station": "Zona de Carga Bateria",
+    }
     default_state: dict[str, dict[str, object]] = {
-        "safe_zone": {
-            "name": "safe_zone",
-            "label": "Zona Segura / Inicio",
-            "x_m": -2.0,
-            "y_m": -0.5,
+        name: {
+            "name": name,
+            "label": label,
+            **station_pose(name),
             "kind": "known_map_zone",
             "source": "sim_catalog_fallback",
             "confidence": 1.0,
             "validated": True,
-        },
-        "inspection_station": {
-            "name": "inspection_station",
-            "label": "Estacion 23 - Inspeccion critica",
-            "x_m": 1.0,
-            "y_m": 2.0,
-            "kind": "known_map_zone",
-            "source": "sim_catalog_fallback",
-            "confidence": 1.0,
-            "validated": True,
-        },
-        "charging_station": {
-            "name": "charging_station",
-            "label": "Zona de Carga Bateria",
-            "x_m": -1.5,
-            "y_m": -1.2,
-            "kind": "known_map_zone",
-            "source": "sim_catalog_fallback",
-            "confidence": 1.0,
-            "validated": True,
-        },
+        }
+        for name, label in fallback_labels.items()
     }
     if _current_target_mode() == "HARDWARE":
         return default_state
@@ -3154,6 +3169,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         parser=parser,
         safety_supervisor=safety_supervisor,
         perception_inventory_provider=perception_inventory_store.snapshot,
+        runtime_state_provider=runtime_action_store.snapshot,
         response_planner=response_planner,
     )
 
@@ -3611,7 +3627,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         templates = {
             "approach": "robot, acercate a {obj}",
             "inspect": "robot, inspecciona {obj}",
-            "take_snapshot": "robot, ensename {obj}",
+            "take_snapshot": "robot, saca una foto de {obj}",
             "push": "robot, empuja {obj}",
             "grasp": "robot, coge {obj}",
             "press": "robot, pulsa {obj}",
@@ -3704,15 +3720,56 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
         )
 
     def _dialogue_turn_needs_semantic_recovery(turn, candidate: object = None) -> bool:
-        if getattr(turn, "command", None) is not None:
-            return False
+        turn_command = getattr(turn, "command", None)
+        if turn_command is not None:
+            raw_action = (
+                turn_command.get("action")
+                if isinstance(turn_command, dict)
+                else getattr(turn_command, "action", None)
+            )
+            action = str(getattr(raw_action, "value", raw_action) or "")
+            if action != "unknown":
+                return False
         if getattr(turn, "safety_lock", None) or getattr(turn, "contingency", None):
             return False
         graph_node = str(getattr(turn, "graph_node", ""))
         if graph_node == "unknown_intent":
             return not bool(getattr(turn, "blocked", False))
         if graph_node == "object_not_found":
-            return _read_only_inventory_candidate(candidate)
+            # The deterministic dialogue detector can mistake a synonym for a
+            # different object class (for example "recipiente esmeralda") and
+            # report a false miss before the optional interpreter is consulted.
+            # A proposed candidate is still only text: it must be reparsed by
+            # the closed parser and pass the graph and both safety boundaries.
+            return _read_only_inventory_candidate(candidate) or bool(
+                isinstance(candidate, dict)
+                and candidate.get("requested_action")
+                in {
+                    "approach",
+                    "inspect",
+                    "take_snapshot",
+                    "push",
+                    "grasp",
+                    "press",
+                }
+            )
+        if graph_node == "object_affordance_menu":
+            # Natural action paraphrases can contain a clear object while the
+            # rule detector misses only the verb.  Do not freeze those turns in
+            # a generic menu when a schema-valid semantic candidate provides a
+            # closed, reparsable action.
+            return bool(
+                isinstance(candidate, dict)
+                and candidate.get("requested_action")
+                in {
+                    "approach",
+                    "inspect",
+                    "take_snapshot",
+                    "push",
+                    "grasp",
+                    "press",
+                }
+            )
         return graph_node == "blocked_or_unknown" and bool(
             getattr(turn, "blocked", False)
         )
@@ -4207,6 +4264,8 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
 
     @app.get("/api/action-contract")
     async def action_contract() -> dict[str, object]:
+        simulation_robot_profile = _simulation_robot_profile()
+        simulation_robot_label = _simulation_robot_label()
         return {
             "version": "2026.06.sim-real-lab-contract-v11",
             "default_mode": mode_name,
@@ -4222,7 +4281,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             "actions": _action_contract_with_profiles(),
             "deployment_modes": {
                 "SIMULATION": {
-                    "base_motion": "enabled: Gazebo/TurtleBot3 via /cmd_vel and Nav2",
+                    "robot_profile": simulation_robot_profile,
+                    "robot_label": simulation_robot_label,
+                    "base_motion": (
+                        f"enabled: Gazebo/{simulation_robot_label} "
+                        "via /cmd_vel and Nav2"
+                    ),
                     "navigation": "enabled on tfg_semantic_demo map",
                     "vision": "mock sensor_msgs/Image replaceable by Go2/RealSense topics",
                     "arm": "mock JointState/markers de D1 solo en simulacion",
@@ -4509,13 +4573,29 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             runtime_state.get("available")
             and str(runtime_state.get("phase") or "") in BUSY_PHASES
         )
+        guided_route_waiting_for_choice = bool(
+            runtime_state.get("available")
+            and str(runtime_state.get("action") or "") == "guided_demo_route"
+            and str(runtime_state.get("phase") or "") == "awaiting_choice"
+        )
+        # A guided stop is a real runtime cancellation even though its waiting
+        # phase admits normal follow-up choices. Keep the normal admission gate
+        # below tied to BUSY_PHASES so "continua" still dispatches normally.
+        dialogue_runtime_action_active = (
+            runtime_action_active or guided_route_waiting_for_choice
+        )
         runtime_cancel_payload: dict[str, object] | None = None
+        dialogue_context = semantic_context_snapshot()
+        normalized_dialogue_text = normalize_contextual_asr_text(
+            request.text,
+            dialogue_context,
+        )
         try:
             app.state.dialogue_manager.sync_runtime_state(
                 request.session_id,
                 runtime_state,
             )
-            dialogue_text = request.text
+            dialogue_text = normalized_dialogue_text
             if (
                 simulation_immediate_priority
                 and priority_action == "stop"
@@ -4529,7 +4609,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
             turn = app.state.dialogue_manager.process_turn(
                 dialogue_text,
                 session_id=request.session_id,
-                runtime_action_active=runtime_action_active,
+                runtime_action_active=dialogue_runtime_action_active,
             )
             if turn.runtime_cancel_requested:
                 execution_payload = await text_command(
@@ -4588,7 +4668,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     turn = app.state.dialogue_manager.process_turn(
                         priority_text,
                         session_id=request.session_id,
-                        runtime_action_active=runtime_action_active,
+                        runtime_action_active=dialogue_runtime_action_active,
                     )
                 semantic_attachment = {
                     "enabled": False,
@@ -4603,10 +4683,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 }
             else:
                 semantic_attachment = await asyncio.to_thread(
-                    dialogue_semantic_interpretation, request.text
+                    dialogue_semantic_interpretation, normalized_dialogue_text
                 )
                 canonical_recovery = _semantic_dialogue_recovery(
-                    request.text,
+                    normalized_dialogue_text,
                     request.source,
                     turn,
                     semantic_attachment,
@@ -4615,13 +4695,19 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     turn = app.state.dialogue_manager.process_turn(
                         canonical_recovery,
                         session_id=request.session_id,
-                        runtime_action_active=runtime_action_active,
+                        runtime_action_active=dialogue_runtime_action_active,
                     )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         payload = turn.to_dict()
+        semantic_attachment["input_normalization"] = {
+            "applied": normalized_dialogue_text != request.text.strip(),
+            "original_text": request.text,
+            "effective_text": normalized_dialogue_text,
+            "policy": "bounded_live_context_only",
+        }
         payload["semantic_interpreter"] = semantic_attachment
         payload["formal_state"] = app.state.dialogue_manager.formal_state_for(
             turn.graph_node
@@ -4660,6 +4746,10 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                     "Un reconocimiento actualizara los objetos visibles."
                 ),
             }
+            turn.spoken_response = response_planner.for_perception_catalog_fallback(
+                turn.spoken_response
+            )
+            payload["spoken_response"] = turn.spoken_response
             payload["scan_gate"] = dialogue_gate
         elif (
             dialogue_gate
@@ -4680,6 +4770,7 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
                 dict.fromkeys([*turn.object_blocked_actions, "scan_first"])
             )
             turn.suggested_replies = ["explore_environment", "report_status"]
+            turn.spoken_response = response_planner.for_blocked_reason(gate_reason)
             payload["scan_gate"] = dialogue_gate
             payload.update(turn.to_dict())
         auto_execute_enabled = bool(
@@ -5158,10 +5249,12 @@ def create_app(settings: GatewaySettings | None = None) -> FastAPI:
     @app.get("/api/operator-launchers")
     async def operator_launchers() -> dict[str, object]:
         return {
-            **OPERATOR_LAUNCHERS,
+            **_operator_launchers_with_simulation_profile(),
             "current": {
                 "target_mode": _current_target_mode(),
                 "deployment_profile": _current_deployment_profile(),
+                "simulation_robot_profile": _simulation_robot_profile(),
+                "simulation_robot_label": _simulation_robot_label(),
                 "real_motion_enabled": _real_motion_enabled(),
                 "gateway_mode": mode_name,
             },
