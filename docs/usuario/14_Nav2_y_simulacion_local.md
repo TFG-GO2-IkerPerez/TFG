@@ -408,6 +408,12 @@ Si aparece una ventana de Ubuntu informando de un crash anterior, revisa la **fe
 
 ## Nota lab_discovery
 
+Para comprobar el inventario sin iniciar ROS ni Gazebo, ejecuta
+`./scripts/audit_perception_inventory_contract.sh --generate-lab-discovery --seed 42 --min-objects 8 --max-objects 8 --mode simulation`.
+El auditor usa la ruta de intérprete indicada en `PYTHON` o, por defecto,
+`.venv/bin/python` del proyecto. Si esa ruta no es ejecutable, usa `python3`
+del sistema. La prueba con ocho objetos reproduce el caso de regresión.
+
 El escenario `lab_discovery` representa el uso final previsto: zona abierta sin paredes internas, robot centrado en el origen, objetos cotidianos alrededor e inventario inicial inmediato. La exploracion solo se ofrece como recuperacion explicita si falta cobertura o validacion espacial. Los slots aleatorios mantienen una distancia minima respecto a la pose inicial del robot para no arrancar dentro del radio de parada del `collision_monitor`; los goals de aproximacion se mantienen como puntos de standoff, no como contacto directo con el objeto.
 
 El smoke `scripts/smoke_lab_discovery_hri.sh` valida el ciclo completo: inventario inicial controlado, aclaracion ordinal, navegacion Nav2 a un objeto concreto y recuperacion de cobertura solo cuando la evidencia espacial se invalida. El inventario simulado no acredita coordenadas Z, contacto ni calibracion fisica.

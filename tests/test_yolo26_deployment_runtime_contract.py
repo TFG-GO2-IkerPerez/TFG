@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -334,6 +335,32 @@ def test_startup_requires_bounded_canonical_inventory_and_health_evidence() -> N
     assert "proceso detenido" in content
 
 
+def test_inventory_audit_uses_project_python_without_activating_venv(
+    tmp_path: Path,
+) -> None:
+    # CI runs .venv/bin/python -m pytest while python3 on PATH lacks the project dependencies.
+    launcher = tmp_path / "scripts" / "audit_perception_inventory_contract.sh"
+    launcher.parent.mkdir()
+    launcher.write_bytes((ROOT / "scripts" / launcher.name).read_bytes())
+    interpreter = tmp_path / ".venv" / "bin" / "python"
+    interpreter.parent.mkdir(parents=True)
+    interpreter.symlink_to(sys.executable)
+    audit = tmp_path / "tools" / "audit_perception_inventory_contract.py"
+    audit.parent.mkdir()
+    audit.write_text("import sys\nprint(sys.executable)\n", encoding="utf-8")
+    env = os.environ.copy()
+    env.pop("PYTHON", None)
+    result = subprocess.run(
+        ["bash", str(launcher)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    assert result.stdout.strip() == str(interpreter)
+
+
 def test_synthetic_release_is_offline_and_never_claims_hardware_evidence(
     tmp_path: Path,
 ) -> None:
@@ -365,7 +392,10 @@ def test_synthetic_release_is_offline_and_never_claims_hardware_evidence(
         check=False,
     )
 
-    assert result.returncode == 0, result.stderr
+    log = tmp_path / "logs" / "synthetic_release.log"
+    assert result.returncode == 0, result.stderr + (
+        log.read_text(encoding="utf-8") if log.exists() else ""
+    )
     payload = json.loads(evidence.read_text(encoding="utf-8"))
     assert payload["ok"] is True
     assert payload["scope"] == "mock_synthetic_release"
